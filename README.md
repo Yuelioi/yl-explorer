@@ -2,7 +2,7 @@
 
 给 Windows 文件夹加上浏览器式标签页。固定常用目录、一次打开整组书签，或把标签拖到另一个窗口。文件列表、右键菜单和左侧导航沿用 Windows 的原生视图。
 
-[使用指南](docs/usage.md) · [快捷键](docs/usage.md#键盘操作) · [从源码构建](docs/build.md) · [测试范围](VERIFICATION.md)
+[使用指南](docs/usage.md) · [快捷键](docs/usage.md#键盘操作) · [从源码构建](docs/build.md) · [测试范围](VERIFICATION.md) · [MIT 许可证](LICENSE)
 
 ![YL-Explorer 的标签栏、分组书签和文件预览](docs/explorer.png)
 

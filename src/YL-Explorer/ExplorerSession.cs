@@ -1,0 +1,117 @@
+namespace YLExplorer;
+
+// One message loop and one writer per workspace. Closing the first window must not close its peers.
+internal sealed class ExplorerSession(string path, bool testing = false) : ApplicationContext
+{
+    private readonly List<ExplorerWindow> windows = [];
+    private bool starting, exiting;
+    private ExplorerWindow? recent;
+    private SynchronizationContext? context;
+    internal List<Favorite> Favorites { get; } = [];
+    internal IReadOnlyList<ExplorerWindow> Windows => windows;
+    internal bool RestoreTabs { get; set; } = true;
+    internal bool Exiting => exiting;
+
+    internal void Start(string[] args, bool shell)
+    {
+        var (state, recovered) = Workspace.Read(path);
+        Favorites.AddRange(state.Favorites);
+        RestoreTabs = state.RestoreTabs;
+        starting = true;
+        try
+        {
+            if (state.RestoreTabs && state.OtherWindows != null)
+                foreach (var secondary in state.OtherWindows)
+                    Open(state.ForWindow(secondary), [], false, false);
+            recent = Open(state, args, shell, recovered);
+            context = SynchronizationContext.Current;
+        }
+        finally { starting = false; }
+    }
+
+    private ExplorerWindow Open(Workspace state, string[] args, bool shell, bool recovered, ExplorerWindow.FolderTab? incoming = null)
+    {
+        var form = new ExplorerWindow(args, testing, shell, path, this);
+        windows.Add(form);
+        form.SetPlacement(state.Position);
+        form.Activated += (_, _) => recent = form;
+        form.FormClosed += (_, _) =>
+        {
+            Application.RemoveMessageFilter(form);
+            windows.Remove(form);
+            if (recent == form) recent = windows.LastOrDefault();
+            if (windows.Count == 0 && !testing) ExitThread();
+        };
+        Application.AddMessageFilter(form);
+        form.Show();
+        form.LoadState(args, shell, state, recovered, incoming);
+        return form;
+    }
+
+    internal ExplorerWindow? Create(ExplorerWindow source, SavedTab tab, Point? point = null,
+        ExplorerWindow.FolderTab? incoming = null)
+    {
+        if (windows.Count >= Workspace.MaxWindows)
+        {
+            source.Notify($"最多同时打开 {Workspace.MaxWindows} 个窗口，请先关闭一个。");
+            return null;
+        }
+        var state = source.CaptureWorkspace();
+        var pos = state.Position!;
+        var start = point.HasValue ? new Point(point.Value.X - 80, point.Value.Y - 42) :
+            new Point(source.Left + 32, source.Top + 32);
+        return Open(state with
+        {
+            Tabs = [tab], Selected = 0, RestoreTabs = true, Position = pos with { X = start.X, Y = start.Y, Maximized = false }
+        }, [], false, false, incoming);
+    }
+
+    internal void BookmarksChanged(ExplorerWindow sender)
+    {
+        foreach (var window in windows.ToArray())
+            if (window != sender) window.ReloadBookmarks();
+    }
+
+    internal bool Receive(string? location)
+    {
+        var ui = context;
+        if (ui == null) return false;
+        try
+        {
+            ui.Post(_ =>
+            {
+                if (exiting) return;
+                var destination = location == null || recent?.Options.ReuseExternal != true
+                    ? recent : windows.Find(w => w.HasLocation(location)) ?? recent;
+                destination?.AcceptLaunch(location);
+            }, null);
+            return true;
+        }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    internal void Save(ExplorerWindow sender, bool closing)
+    {
+        if (starting || exiting || windows.Count == 0) return;
+        var keeping = windows.Where(w => !closing || windows.Count == 1 || w != sender).ToArray();
+        var primary = keeping.FirstOrDefault(w => w == recent) ?? keeping[^1];
+        var state = primary.CaptureWorkspace();
+        var others = keeping.Where(w => w != primary).Select(w => w.CaptureWorkspace().Window()).ToArray();
+        if (!RestoreTabs) state = state with { Tabs = [], Selected = 0 };
+        (state with { OtherWindows = RestoreTabs ? others : null, RestoreTabs = RestoreTabs }).Save(path);
+    }
+
+    internal void ExitAll()
+    {
+        if (exiting || windows.Count == 0) return;
+        if (!testing && windows[0].Options.ConfirmClose && windows.Any(w => w.TabCount > 1) &&
+            MessageBox.Show(recent ?? windows[0], $"退出全部 {windows.Count} 个窗口并关闭其中的 {windows.Sum(w => w.TabCount)} 个标签？",
+                "退出月离文件管理器", MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+        try { Save(recent ?? windows[0], false); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        { (recent ?? windows[0]).Notify("未能保存窗口，请检查工作区后重试。" + e.Message); return; }
+        exiting = true;
+        foreach (var form in windows.ToArray()) form.Close();
+    }
+}

@@ -1,9 +1,11 @@
 $ErrorActionPreference = 'Stop'
-$project = Join-Path $PSScriptRoot '..\src\YueliExplorer'
+$project = Join-Path $PSScriptRoot '..\src\YL-Explorer'
 dotnet build $project -c Release
 if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)" }
-$exe = Join-Path $project 'bin\Release\net10.0-windows\YueliExplorer.exe'
-$report = Join-Path ([IO.Path]::GetTempPath()) ("yueli-explorer-" + [Guid]::NewGuid().ToString('N') + ".txt")
+$targetDir = dotnet msbuild $project -nologo -p:Configuration=Release -getProperty:TargetDir
+if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the Release output directory' }
+$exe = Join-Path $targetDir 'YL-Explorer.exe'
+$report = Join-Path ([IO.Path]::GetTempPath()) ("YL-Explorer-" + [Guid]::NewGuid().ToString('N') + ".txt")
 try {
     $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test', ('"' + $report + '"') -WindowStyle Hidden -PassThru
     if (-not $p.WaitForExit(40000)) {

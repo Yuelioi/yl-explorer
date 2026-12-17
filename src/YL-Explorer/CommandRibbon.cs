@@ -1,0 +1,347 @@
+namespace YLExplorer;
+
+internal enum FileCommand
+{
+    Copy, Paste, Cut, CopyPaths, PasteLink, MoveTo, CopyTo, Delete, Rename, NewFolder, NewText,
+    Open, Locate, Properties, SelectAll, ClearSelection, Invert, OpenTab, Share, ShareFolder, Zip,
+    Extract, Shortcut, OpenWith, ShowTree, ShowPreview, ShowDetails, ExtraLarge, Large, Medium, Small,
+    List, Details, Tiles, Content, Sort, Group, Checks, Bookmarks, Options
+}
+
+internal sealed class CommandRibbon : Panel
+{
+    private record Item(FileCommand Command, string Label, string Icon, string Group, string? Hint = null, int Rows = 1);
+    private readonly record struct Heading(string Text, int Left, int Right);
+    private static readonly Color Blue = Color.FromArgb(0, 104, 183);
+    private static readonly Color Ink = Color.FromArgb(35, 39, 45);
+    private static readonly Color Line = Color.FromArgb(216, 218, 221);
+    private static readonly Color Surface = Color.FromArgb(247, 248, 250);
+    private static readonly Color Accent = Color.FromArgb(223, 237, 255);
+    private readonly Button[] tabs;
+    private readonly Button collapse, more;
+    private readonly List<Heading> headings = [];
+    private readonly List<ActionButton> buttons = [];
+    private readonly ToolTip tips = new();
+    private readonly Font iconFont = new("Segoe MDL2 Assets", 14f);
+    private readonly Font compactIcon = new("Segoe MDL2 Assets", 9f);
+    private readonly Font collapseIcon = new("Segoe MDL2 Assets", 7f);
+    private readonly Font smallFont = new("Microsoft YaHei UI", 8.25f);
+    private ContextMenuStrip? overflow;
+    private int activePage, firstHidden;
+    private bool arranging;
+
+    internal bool Collapsed { get; private set; }
+    private const int HeaderHeight = 24, RowHeight = 20;
+    internal int PreferredLogicalHeight => Collapsed ? HeaderHeight : HeaderHeight + 3 * RowHeight + 23;
+    internal event Action<FileCommand, Control>? Invoked;
+    internal event Action<Control>? FileMenu;
+    internal event Action? Changed;
+
+    private static readonly Item[][] pages = [
+        [
+            new(FileCommand.Copy, "复制", "\uE8C8", "剪贴板", "复制（Ctrl+C）"),
+            new(FileCommand.Paste, "粘贴", "\uE77F", "剪贴板", "粘贴到当前文件夹（Ctrl+V）"),
+            new(FileCommand.Cut, "剪切", "\uE8C6", "剪贴板", "剪切（Ctrl+X）", Rows: 3),
+            new(FileCommand.CopyPaths, "复制路径", "\uE71B", "剪贴板", "复制所选项目的完整路径（Ctrl+Shift+C）"),
+            new(FileCommand.PasteLink, "粘贴快捷方式", "\uE8A7", "剪贴板"),
+            new(FileCommand.MoveTo, "移动到", "\uE8DE", "整理", "选择目标文件夹并移动所选项目"),
+            new(FileCommand.CopyTo, "复制到", "\uE8B7", "整理", "选择目标文件夹并复制所选项目"),
+            new(FileCommand.Delete, "删除", "\uE74D", "整理", "删除所选项目（Delete）"),
+            new(FileCommand.Rename, "重命名", "\uE8AC", "整理", "重命名（F2）"),
+            new(FileCommand.NewFolder, "新建文件夹", "\uE8F4", "新建", "新建文件夹（Ctrl+Shift+N）"),
+            new(FileCommand.NewText, "文本文档", "\uE7C3", "新建", "新建文本文档"),
+            new(FileCommand.Open, "打开", "\uE838", "打开", "打开所选项目（Enter）", Rows: 3),
+            new(FileCommand.OpenTab, "新标签打开", "\uE78B", "打开", "在新标签打开选中的文件夹（Ctrl+Enter）"),
+            new(FileCommand.Locate, "所在位置", "\uE707", "打开", "打开所在文件夹并选中该项目"),
+            new(FileCommand.Properties, "属性", "\uE946", "打开", "查看属性（Alt+Enter）"),
+            new(FileCommand.SelectAll, "全选", "\uE8B3", "选择", "全选（Ctrl+A）", Rows: 3),
+            new(FileCommand.ClearSelection, "全部取消", "\uE8E6", "选择"),
+            new(FileCommand.Invert, "反选", "\uE73D", "选择")
+        ],
+        [
+            new(FileCommand.Share, "共享文件", "\uE72D", "共享", "选择一个或多个文件，打开 Windows 共享面板"),
+            new(FileCommand.ShareFolder, "文件夹共享", "\uE902", "共享", "打开 Windows 的文件夹共享设置"),
+            new(FileCommand.CopyPaths, "复制路径", "\uE71B", "发送", "复制所选项目的完整路径"),
+            new(FileCommand.Shortcut, "创建快捷方式", "\uE8A7", "发送"),
+            new(FileCommand.Zip, "压缩为 ZIP", "\uE7B8", "压缩文件", "选择保存位置并创建压缩文件"),
+            new(FileCommand.Extract, "全部解压", "\uE838", "压缩文件", "将 ZIP 文件解压到新文件夹"),
+            new(FileCommand.OpenWith, "打开方式", "\uE7AC", "打开", "选择打开文件的应用"),
+            new(FileCommand.Properties, "属性", "\uE946", "打开")
+        ],
+        [
+            new(FileCommand.ShowTree, "导航窗格", "\uE90C", "窗格", "显示或隐藏导航窗格（Alt+N）", Rows: 3),
+            new(FileCommand.ShowPreview, "预览窗格", "\uE90D", "窗格", "切换预览窗格（Alt+P）"),
+            new(FileCommand.ShowDetails, "详细信息窗格", "\uE946", "窗格", "切换详细信息窗格（Alt+Shift+P）"),
+            new(FileCommand.ExtraLarge, "超大图标", "\uE91B", "布局", Rows: 3),
+            new(FileCommand.Large, "大图标", "\uE8A9", "布局"),
+            new(FileCommand.Medium, "中等图标", "\uE7C4", "布局"),
+            new(FileCommand.Small, "小图标", "\uE80A", "布局", Rows: 3),
+            new(FileCommand.List, "列表", "\uE8FD", "布局"),
+            new(FileCommand.Details, "详细信息", "\uEA37", "布局"),
+            new(FileCommand.Tiles, "平铺", "\uE97B", "布局", Rows: 2),
+            new(FileCommand.Content, "内容", "\uE9F9", "布局"),
+            new(FileCommand.Sort, "排序方式", "\uE8CB", "当前视图"),
+            new(FileCommand.Group, "分组依据", "\uE81E", "当前视图"),
+            new(FileCommand.Checks, "项目复选框", "\uE73A", "显示", Rows: 2),
+            new(FileCommand.Bookmarks, "书签栏", "\uE728", "显示", "切换书签栏（Ctrl+Shift+B）"),
+            new(FileCommand.Options, "选项", "\uE713", "显示", "打开 Windows 文件夹选项，可设置扩展名和隐藏项目")
+        ]
+    ];
+
+    internal CommandRibbon()
+    {
+        BackColor = Surface;
+        Dock = DockStyle.Fill;
+        AccessibleName = "功能区";
+        DoubleBuffered = true;
+        var file = Header("文件", "文件菜单（Alt+F）");
+        file.BackColor = Blue;
+        file.ForeColor = Color.White;
+        file.FlatAppearance.MouseOverBackColor = Color.FromArgb(38, 121, 205);
+        file.Click += (_, _) => FileMenu?.Invoke(file);
+        tabs = [file, Header("主页", "主页（Alt+H）"), Header("共享", "共享（Alt+S）"), Header("查看", "查看（Alt+V）")];
+        for (int i = 1; i < tabs.Length; i++)
+        {
+            int page = i - 1;
+            long lastClick = 0;
+            tabs[i].Click += (_, _) =>
+            {
+                var now = Environment.TickCount64;
+                if (now - lastClick <= SystemInformation.DoubleClickTime && activePage == page)
+                    SetCollapsed(true);
+                else ShowPage(page);
+                lastClick = now;
+            };
+        }
+        collapse = Header("\uE96D", "折叠功能区（Ctrl+F1）");
+        collapse.Font = collapseIcon;
+        collapse.ForeColor = NavigationButton.Ink;
+        collapse.Click += (_, _) => SetCollapsed(!Collapsed);
+        more = Header("•••", "更多命令");
+        more.Click += (_, _) => ShowOverflow();
+        Build();
+    }
+
+    internal void OpenFileMenu() => FileMenu?.Invoke(tabs[0]);
+
+    private Button Header(string text, string help)
+    {
+        var button = new Button { FlatStyle = FlatStyle.Flat, ForeColor = Ink, BackColor = Color.White,
+            Text = text, AccessibleName = help, Margin = Padding.Empty };
+        button.FlatAppearance.BorderSize = 0;
+        button.FlatAppearance.MouseOverBackColor = Accent;
+        tips.SetToolTip(button, help);
+        Controls.Add(button);
+        return button;
+    }
+
+    internal void SetCollapsed(bool value)
+    {
+        Collapsed = value;
+        collapse.Text = value ? "\uE96E" : "\uE96D";
+        collapse.AccessibleName = (value ? "展开" : "折叠") + "功能区（Ctrl+F1）";
+        tips.SetToolTip(collapse, collapse.AccessibleName);
+        PerformLayout();
+        Changed?.Invoke();
+    }
+
+    internal void ShowPage(int page)
+    {
+        if (activePage != page)
+        {
+            activePage = page;
+            Build();
+        }
+        SetCollapsed(false);
+    }
+
+    private void Build()
+    {
+        SuspendLayout();
+        try
+        {
+            foreach (var b in buttons) { tips.SetToolTip(b, null); b.Dispose(); }
+            buttons.Clear();
+            int stackedUntil = 0;
+            foreach (var item in pages[activePage])
+            {
+                if (item.Rows > 1) stackedUntil = buttons.Count + item.Rows;
+                var button = new ActionButton(item, iconFont, compactIcon, buttons.Count < stackedUntil);
+                button.Click += (_, _) => Invoked?.Invoke(item.Command, button);
+                tips.SetToolTip(button, item.Hint ?? item.Label);
+                buttons.Add(button);
+                Controls.Add(button);
+            }
+        }
+        finally { ResumeLayout(true); }
+    }
+
+    private int Px(int value) => (int)Math.Round(value * DeviceDpi / 96d);
+    protected override void OnLayout(LayoutEventArgs levent)
+    {
+        base.OnLayout(levent);
+        if (arranging || more == null) return;
+        arranging = true;
+        try
+        {
+            int top = Px(HeaderHeight), w = Px(56), body = Px(RowHeight * 3);
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                tabs[i].Bounds = new Rectangle(i * w, 0, w, top - 1);
+                if (i == 0) continue;
+                bool selected = i == activePage + 1 && !Collapsed;
+                tabs[i].BackColor = selected ? Surface : Color.White;
+                tabs[i].ForeColor = Ink;
+            }
+            collapse.Bounds = new Rectangle(Width - Px(32), 0, Px(32), top - 1);
+            int left = Px(5), groupStart = left;
+            string? group = null;
+            headings.Clear();
+            firstHidden = 0;
+            // Each column is one full-size command or a stack of related commands.
+            // Collapse whole columns into the menu so a partial stack never clips.
+            for (int i = 0; !Collapsed && i < buttons.Count;)
+            {
+                var button = buttons[i];
+                var item = button.Item;
+                int count = item.Rows, width = Px(46);
+                for (int row = 0; row < count; ++row)
+                {
+                    var text = buttons[i + row].Item.Label;
+                    int label = TextRenderer.MeasureText(text, Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+                    width = Math.Max(width, label + Px(count > 1 ? 32 : 12));
+                }
+                int gap = group != null && item.Group != group ? Px(10) : 0;
+                if (left + gap + width > Width - (i + count == buttons.Count ? Px(4) : Px(42))) break;
+                if (gap > 0)
+                {
+                    headings.Add(new Heading(group!, groupStart, left));
+                    left += gap;
+                    groupStart = left;
+                }
+                group = item.Group;
+                for (int row = 0; row < count; ++row)
+                {
+                    var current = buttons[i + row];
+                    int y = top + Px(3 + row * RowHeight);
+                    current.Bounds = new Rectangle(left, y, width, count > 1 ? Px(RowHeight) : body);
+                    current.Show();
+                }
+                i += count;
+                firstHidden = i;
+                left += width;
+            }
+            for (int i = firstHidden; i < buttons.Count; ++i) buttons[i].Hide();
+            if (group != null) headings.Add(new Heading(group, groupStart, left));
+            more.Visible = !Collapsed && firstHidden < buttons.Count;
+            more.Bounds = new Rectangle(Width - Px(40), top + Px(3), Px(36), body);
+            Invalidate();
+        }
+        finally { arranging = false; }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var g = e.Graphics;
+        int top = Px(HeaderHeight);
+        g.FillRectangle(Brushes.White, 0, 0, Width, top);
+        using var line = new Pen(Line);
+        g.DrawLine(line, 0, top - 1, Width, top - 1);
+        if (Collapsed) return;
+        var tab = tabs[activePage + 1];
+        using var active = new Pen(Surface);
+        g.DrawLine(active, tab.Left, top - 1, tab.Right - 1, top - 1);
+        g.DrawLine(line, 0, Height - 1, Width, Height - 1);
+        foreach (var h in headings)
+        {
+            if (h.Left > Px(5)) g.DrawLine(line, h.Left - Px(5), top + Px(6), h.Left - Px(5), Height - Px(5));
+            TextRenderer.DrawText(g, h.Text, smallFont, new Rectangle(h.Left, Height - Px(21), h.Right - h.Left, Px(20)),
+                Color.FromArgb(89, 93, 99), TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
+        }
+    }
+
+    internal void UpdateButtons(Func<FileCommand, bool> available, Func<FileCommand, bool> selected)
+    {
+        foreach (var button in buttons)
+        {
+            button.Enabled = available(button.Item.Command);
+            button.SetChecked(selected(button.Item.Command));
+        }
+    }
+
+    private void ShowOverflow()
+    {
+        overflow?.Dispose();
+        overflow = new ContextMenuStrip();
+        string? group = null;
+        foreach (var button in buttons.Skip(firstHidden))
+        {
+            var item = button.Item;
+            if (group != null && group != item.Group) overflow.Items.Add(new ToolStripSeparator());
+            group = item.Group;
+            var command = new ToolStripMenuItem(item.Label) { Enabled = button.Enabled, Checked = button.Checked };
+            command.Click += (_, _) => Invoked?.Invoke(item.Command, more);
+            overflow.Items.Add(command);
+        }
+        overflow.Show(more, new Point(more.Width, more.Height), ToolStripDropDownDirection.BelowLeft);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { tips.Dispose(); overflow?.Dispose(); iconFont.Dispose(); compactIcon.Dispose(); collapseIcon.Dispose(); smallFont.Dispose(); }
+        base.Dispose(disposing);
+    }
+
+    private sealed class ActionButton : Button
+    {
+        internal Item Item { get; }
+        internal bool Checked { get; private set; }
+        private readonly Font icon;
+        private readonly bool compact;
+        private bool hovered;
+        internal ActionButton(Item item, Font iconFont, Font small, bool compact)
+        {
+            Item = item;
+            this.compact = compact;
+            icon = compact ? small : iconFont;
+            Text = AccessibleName = item.Label;
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            DoubleBuffered = true;
+        }
+
+        internal void SetChecked(bool value)
+        {
+            if (Checked == value) return;
+            Checked = value;
+            Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hovered = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovered = false; Invalidate(); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            bool hot = hovered && Enabled;
+            e.Graphics.Clear(Checked || hot ? (hot && MouseButtons == MouseButtons.Left ? Color.FromArgb(199, 224, 254) : Accent) : Surface);
+            var color = Item.Command switch
+            {
+                FileCommand.Delete => Color.FromArgb(199, 54, 54),
+                FileCommand.NewFolder or FileCommand.Open or FileCommand.MoveTo or FileCommand.CopyTo or FileCommand.Zip
+                    or FileCommand.Extract => Color.FromArgb(186, 117, 0),
+                FileCommand.Paste or FileCommand.Share or FileCommand.ShareFolder => Color.FromArgb(13, 125, 115),
+                _ => Color.FromArgb(54, 101, 155)
+            };
+            var flags = TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter |
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+            int upper = Height * 3 / 5, pad = LogicalToDeviceUnits(24);
+            var picture = compact ? new Rectangle(0, 0, pad, Height) : new Rectangle(0, 0, Width, upper);
+            var label = compact ? new Rectangle(pad, 0, Width - pad, Height) : new Rectangle(0, upper - 1, Width, Height - upper);
+            TextRenderer.DrawText(e.Graphics, Item.Icon, icon, picture, Enabled ? color : Color.FromArgb(154, 169, 185), flags);
+            if (compact) flags &= ~TextFormatFlags.HorizontalCenter;
+            TextRenderer.DrawText(e.Graphics, Item.Label, Font, label, Enabled ? Ink : Color.FromArgb(128, 133, 139), flags);
+            if (Checked) ControlPaint.DrawBorder(e.Graphics, ClientRectangle, Color.FromArgb(155, 198, 247), ButtonBorderStyle.Solid);
+            if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -2, -2));
+        }
+    }
+}

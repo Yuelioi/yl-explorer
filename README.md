@@ -1,52 +1,42 @@
-# 月离文件管理器
+# YL-Explorer · 月离文件管理器
 
-用 Windows 自带的文件视图，给文件夹加上浏览器式标签。无需先卸载 Clover，也不会自动改你的默认资源管理器。
+给 Windows 文件夹加上浏览器式标签页。固定常用目录、一次打开整组书签，或把标签拖到另一个窗口。文件列表、右键菜单和左侧导航沿用 Windows 的原生视图。
 
-## 开始使用
+[使用指南](docs/usage.md) · [快捷键](docs/usage.md#键盘操作) · [从源码构建](docs/build.md) · [测试范围](VERIFICATION.md)
 
-Windows x64。安装包只给当前用户安装，不用管理员权限；便携版是单个 EXE。两个版本都自带运行时。当前安装包未签名，只运行你能确认来源的副本。
+![YL-Explorer 的标签栏、分组书签和文件预览](docs/explorer.png)
 
-- **标签**：点 ＋ 新建，拖动排序，中键关闭，右键固定、复制或恢复。固定的标签要先取消固定才能关。
-- **快速访问**：左边可跳到桌面、下载、文档和图片。点地址旁的 ☆ 收藏，之后从「收藏」打开。
-- **继续工作**：重开会恢复标签和收藏，只加载当前标签；可以在右上角「⋯」里关闭标签恢复。
-- **文件夹接管**：「⋯ → 文件夹接管」可自行启用或恢复。接管后的文件夹、盘符打开请求会进入已有窗口。Win+E、任务栏图标、其他应用的「在资源管理器中显示」仍由 Windows 处理。
+## 选择下载文件
 
-| 操作 | 快捷键 |
+适用于 **Windows 10 及以上 x64**。在 Releases 中选择一个轻量版程序即可。
+
+| 想怎么使用 | 0.6.5 文件名 | 说明 |
+| --- | --- | --- |
+| 先试用 | `YL-Explorer-0.6.5-win-x64-lite.exe` | 单文件便携版，双击运行 |
+| 安装到当前账户 | `YL-Explorer-0.6.5-win-x64-lite-setup.exe` | 提供开始菜单快捷方式和卸载入口 |
+| 核对下载文件 | `SHA256SUMS.txt` | 和 PowerShell 的 `Get-FileHash` 结果比对 |
+
+轻量版需要 [.NET 10 桌面运行时](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)。如果出现运行时提示，点「前往微软下载」，选择 **.NET 桌面运行时 → Windows x64**，装好后回到提示窗口点「重新检测」。当前程序和安装包均未签名，请确认下载来源后再运行。
+
+**升级前**，在 YL-Explorer 中点「文件 → 退出所有窗口」。便携版与安装版共用当前账户的设置和书签。已有窗口运行时，再次启动会把打开请求交给它。
+
+## 常用操作
+
+| 想做什么 | 操作 |
 | --- | --- |
-| 新建 / 关闭 / 恢复关闭的标签 | Ctrl+T / Ctrl+W / Ctrl+Shift+T |
-| 切换标签 | Ctrl+Tab / Ctrl+Shift+Tab，或 Alt+1 至 Alt+9 |
-| 编辑地址 / 收藏 | Ctrl+L / Ctrl+D |
-| 后退 / 前进 / 上一级 | Alt+← / Alt+→ / Alt+↑ |
+| 同时看几个目录 | 中键点击文件夹在新标签打开。拖动标签排序，拖出标签栏可独立成窗 |
+| 找回刚关闭的标签 | 按 `Ctrl+Shift+T`。标签栏放不下时，点右侧箭头查看同名文件夹所在的位置 |
+| 保存一组工作目录 | 按 `Ctrl+D` 添加书签，右键编辑分组，再从分组菜单一次打开 |
+| 查找并定位文件 | 按 `Ctrl+F` 输入文件名，按 Enter 搜索。选中结果后点「主页 → 所在位置」 |
+| 预览文件 | 按 `Alt+P` 切换预览。文本和常用源码可直接查看，PDF 和 Office 文档依赖系统预览插件 |
+| 调整偏好 | 点左上角图标进入「设置」，或按 `Ctrl+,`。可以调整标签操作、快捷键、外观和外部工具 |
 
-在程序内恢复文件夹接管后，再移动便携版。安装版卸载时会撤回指向该安装位置的设置，并保留收藏和标签。需要手动恢复时，在本项目可用 `scripts\folder-routing.ps1 -Action Disable`；也可以直接运行系统自带的 `%WINDIR%\explorer.exe`。
+## 系统集成与数据
 
-## 扩展命令
+- 首次启动保留 Windows 原有的打开方式。在「设置 → 系统集成」里可分别启用 Win+E、文件夹和磁盘接管、右键菜单及登录时启动。**移动或删除便携版前，请先恢复已启用的项目。**
+- 书签和设置保存在 `%LOCALAPPDATA%\Yueli\YL-Explorer`。启用会话恢复时，还会保存打开的路径和已提交的搜索词。卸载会保留这些数据。
+- 在「关于」点「检查更新」会查询月离软件站的 Windows x64 稳定版。GitHub 发布进度可能与软件站不同。
 
-「⋯ → 扩展命令 → 打开配置目录」进入 `%LOCALAPPDATA%\YueliExplorer\commands`。放入一个 UTF-8 JSON 文件：
+## 反馈问题
 
-```json
-{
-  "version": 1,
-  "name": "在编辑器里打开",
-  "executable": "C:\\你的编辑器\\Editor.exe"
-}
-```
-
-从菜单触发后会先显示程序路径，确认才执行。程序收到一个参数：当前文件夹的完整路径。扩展不会自动启动，不支持 Shell 命令串、第三方 DLL 注入或选中文件列表；扩展以你的 Windows 权限运行，不是沙箱。
-
-## 从源码构建和测试
-
-需要 .NET 10 SDK。打包还需要 NSIS。
-
-```powershell
-dotnet build .\src\YueliExplorer -c Release
-.\scripts\smoke.ps1
-.\scripts\folder-routing.ps1 -Action Test
-pwsh -NoProfile -File .\scripts\test-windows-associations.ps1
-.\scripts\test-shell-launch.ps1
-.\scripts\build-release.ps1 -TestInstaller
-.\scripts\test-installer.ps1
-.\scripts\build-release.ps1
-```
-
-原生文件视图使用 [Microsoft IExplorerBrowser](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-iexplorerbrowser)。测试在 Windows 10 x64 上执行。文件夹接管测试使用隔离注册表：验证 Windows 实际执行隔离默认命令、路径传参、启用、重复启用、撤回和保护后来改过的默认值。不会修改测试机器当前账户的系统默认入口。Windows 11、真实桌面双击切换和跨应用拖放尚未验收，不能当作已验证功能。
+在「设置 → 关于」点「复制环境信息」，将版本、系统、运行时和缩放比例贴到 Issue，再写下复现步骤和实际结果。多屏问题请注明各屏的缩放比例、从哪块屏幕启动、移动窗口后是否出现问题。发截图前请遮住私人路径、文件名和预览内容。

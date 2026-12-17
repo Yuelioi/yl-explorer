@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**</DefaultItemExcludes>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>YL-Explorer</AssemblyName>
+    <RootNamespace>YLExplorer</RootNamespace>
+    <Company>Yueli</Company>
+    <Version>0.6.5</Version>
+    <Product>YL-Explorer</Product>
+    <Description>月离文件管理器 · 带标签页的 Windows 文件管理器</Description>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest Condition="'$(YLExplorerLiteHost)' != ''">..\LiteHost\lite.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <DefineConstants Condition="'$(SelfContained)' == 'true'">$(DefineConstants);SELF_CONTAINED</DefineConstants>
+  </PropertyGroup>
+  <Target Name="UseYLExplorerLiteHost" BeforeTargets="_CreateAppHost" Condition="'$(YLExplorerLiteHost)' != ''">
+    <Error Condition="'$(PublishSingleFile)' != 'true' or '$(SelfContained)' == 'true' or '$(RuntimeIdentifier)' != 'win-x64' or !Exists('$(YLExplorerLiteHost)')"
+           Text="The YL-Explorer lite host requires a framework-dependent win-x64 single file." />
+    <PropertyGroup>
+      <AppHostSourcePath>$(YLExplorerLiteHost)</AppHostSourcePath>
+    </PropertyGroup>
+  </Target>
+</Project>

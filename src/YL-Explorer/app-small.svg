@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img" aria-labelledby="name">
+  <title id="name">月离文件管理器</title>
+  <defs>
+    <linearGradient id="cover" x1="0" y1="0.22" x2="0.94" y2="0.66">
+      <stop offset="0" stop-color="#2CEBFF"/>
+      <stop offset="0.5" stop-color="#31BEFF"/>
+      <stop offset="1" stop-color="#498BFF"/>
+    </linearGradient>
+  </defs>
+  <path fill="#0A1421" d="M3.75 0H12.25Q16 0 16 3.75V12.25Q16 16 12.25 16H3.75Q0 16 0 12.25V3.75Q0 0 3.75 0Z"/>
+  <path fill="#3176FF" d="M2 12V4Q2 3 3 3H5.75L7 4H12Q13 4 13 5V12Z"/>
+  <path fill="#F2FCFF" d="M3 7V5H12V7Z"/>
+  <path fill="url(#cover)" d="M2 12L2.5 7Q2.6 6 3.6 6L13.3 5.9Q14.6 5.9 14.3 7.15L13 12Q12.75 13 11.75 13H3Q2 13 2 12Z"/>
+  <path fill="#0A1421" d="M8.9 6.7A2.75 2.75 0 1 0 11 10.15A2.025 2.025 0 1 1 8.9 6.7Z"/>
+</svg>

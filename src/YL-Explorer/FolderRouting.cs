@@ -2,13 +2,13 @@ using Microsoft.Win32;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
-namespace YueliExplorer;
+namespace YLExplorer;
 
 internal sealed class FolderRouting(string classesRoot = @"Software\Classes",
-    string stateKey = @"Software\YueliExplorer\FolderRouting", string? executable = null, bool test = false)
+    string stateKey = @"Software\Yueli\YL-Explorer\FolderRouting", string? executable = null, bool test = false)
 {
     private static readonly string[] Classes = ["Directory", "Drive"];
-    private const string Verb = "YueliExplorer.OpenFolder", Label = "Open in Yueli Explorer";
+    private const string Verb = "YL-Explorer.OpenFolder", Label = "Open in YL-Explorer";
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     private string Command => $"\"{executable ?? Application.ExecutablePath}\" --shell-folder \"%1\\.\"";
 
@@ -134,9 +134,9 @@ internal sealed class FolderRouting(string classesRoot = @"Software\Classes",
         Registry.CurrentUser.DeleteSubKey(path, throwOnMissingSubKey: false);
     }
 
-    private static T Locked<T>(Func<T> action)
+    internal static T Locked<T>(Func<T> action)
     {
-        using var mutex = new Mutex(false, @"Local\YueliExplorer.FolderRouting");
+        using var mutex = new Mutex(false, @"Local\YL-Explorer.FolderRouting");
         bool acquired = false;
         try
         {
@@ -154,18 +154,18 @@ internal sealed class FolderRouting(string classesRoot = @"Software\Classes",
 
     internal static void TestScratch()
     {
-        string scratch = @"Software\YueliExplorer.RoutingTest." + Guid.NewGuid().ToString("N");
-        var c = new FolderRouting(scratch + @"\Classes", scratch + @"\State", @"C:\路径 示例\YueliExplorer.exe", true);
+        string scratch = @"Software\YL-Explorer.RoutingTest." + Guid.NewGuid().ToString("N");
+        var c = new FolderRouting(scratch + @"\Classes", scratch + @"\State", @"C:\路径 示例\YL-Explorer.exe", true);
         try
         {
-            Write(c.Shell("Directory"), "", "%YUELI_OLD%", RegistryValueKind.ExpandString);
+            Write(c.Shell("Directory"), "", "%YL_EXPLORER_OLD%", RegistryValueKind.ExpandString);
             Write(c.Shell("Directory"), "Other", "keep", RegistryValueKind.String);
             c.Enable(); c.Enable();
             if (!c.GetStatus().Enabled || !Equal(Read(c.Handler("Drive") + @"\command"), c.Command))
                 throw new InvalidOperationException("Folder routing did not register both commands");
             Write(c.Shell("Drive"), "", "another-app", RegistryValueKind.String);
             c.Disable(); c.Disable();
-            if (c.GetStatus().Recoverable || Read(c.Shell("Directory")) != new Value(true, "ExpandString", "%YUELI_OLD%") ||
+            if (c.GetStatus().Recoverable || Read(c.Shell("Directory")) != new Value(true, "ExpandString", "%YL_EXPLORER_OLD%") ||
                 !Equal(Read(c.Shell("Drive")), "another-app") || !Equal(Read(c.Shell("Directory"), "Other"), "keep") ||
                 Exists(c.Handler("Directory")))
                 throw new InvalidOperationException("Folder routing did not restore values safely");

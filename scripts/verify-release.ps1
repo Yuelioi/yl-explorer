@@ -1,11 +1,19 @@
 
-param([string]$ReleaseDir = 'D:\coding\yueli-explorer\releases\0.2.0')
+param([string]$ReleaseDir, [switch]$Lite, [string]$ExpectedVersion)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if (!$ExpectedVersion) {
+    $ExpectedVersion = ([xml](Get-Content -Raw -LiteralPath "$PSScriptRoot\..\src\YL-Explorer\YL-Explorer.csproj")).Project.PropertyGroup.Version
+}
+if ($ExpectedVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid expected version' }
+if (!$ReleaseDir) {
+    $ReleaseDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\artifacts\releases\$ExpectedVersion"))
+    if ($Lite) { $ReleaseDir = Join-Path $ReleaseDir 'lite' }
+}
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
-public static class YueliManifestCheck {
+public static class YLExplorerManifestCheck {
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
     private struct ACTCTX {
         public int Size;
@@ -31,17 +39,37 @@ public static class YueliManifestCheck {
 '@
 $rows = @(Get-Content -LiteralPath (Join-Path $ReleaseDir 'SHA256SUMS.txt'))
 if ($rows.Count -ne 2) { throw 'Expected an installer and a portable executable' }
+$suffix = if ($Lite) { '-lite' } else { '' }
+$pattern = '^([0-9a-fA-F]{64}) {2}(YL-Explorer-(\d+\.\d+\.\d+)-win-x64' + $suffix + '(?:-setup)?\.exe)$'
+$pair = @()
 foreach ($row in $rows) {
-    if ($row -notmatch '^([0-9a-fA-F]{64}) {2}(yueli-explorer-[0-9.]+-win-x64(?:-setup)?\.exe)$') {
+    if ($row -cnotmatch $pattern) {
         throw "Malformed checksum row: $row"
     }
     $want = $Matches[1]
     $name = $Matches[2]
+    if ($Matches[3] -cne $ExpectedVersion) { throw "Expected version $ExpectedVersion, got $name" }
+    $stem = "YL-Explorer-$ExpectedVersion-win-x64$suffix"
+    $pair += $name
     $path = (Resolve-Path -LiteralPath (Join-Path $ReleaseDir $name)).Path
     $actual = Get-FileHash -LiteralPath $path -Algorithm SHA256
     if ($actual.Hash -ine $want) { throw "SHA-256 mismatch for $name" }
-    [YueliManifestCheck]::Validate($path)
+    [YLExplorerManifestCheck]::Validate($path)
     $info = Get-Item -LiteralPath $path
-    [pscustomobject]@{ Package = $name; SizeMiB = [math]::Round($info.Length / 1MB, 1);
+    $v = $info.VersionInfo
+    if ($name.EndsWith('-setup.exe')) {
+        if (!$v.ProductName.StartsWith('YL-Explorer ', [StringComparison]::Ordinal)) {
+            throw "Unexpected installer product name for $name"
+        }
+    } elseif ($v.ProductName -cne 'YL-Explorer' -or $v.OriginalFilename -cne 'YL-Explorer.dll') {
+        throw "Unexpected application identity for $name"
+    }
+    if ("$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart)" -cne $ExpectedVersion) {
+        throw "Embedded file version $($v.FileVersion) does not match $name"
+    }
+    [pscustomobject]@{ Package = $name; Bytes = $info.Length; SizeMiB = [math]::Round($info.Length / 1MB, 3);
         SHA256 = $actual.Hash.ToLowerInvariant(); Signature = (Get-AuthenticodeSignature -LiteralPath $path).Status }
+}
+if ($pair -cnotcontains "$stem.exe" -or $pair -cnotcontains "$stem-setup.exe") {
+    throw 'Expected matching portable and installer versions'
 }

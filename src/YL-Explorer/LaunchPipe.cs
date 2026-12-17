@@ -4,7 +4,7 @@ using System.IO.Pipes;
 using System.Security.Principal;
 using System.Text;
 
-namespace YueliExplorer;
+namespace YLExplorer;
 
 internal sealed class LaunchPipe : IDisposable
 {
@@ -21,7 +21,7 @@ internal sealed class LaunchPipe : IDisposable
         if (testName != null) { name = testName; return; }
         using var identity = WindowsIdentity.GetCurrent();
         using var process = Process.GetCurrentProcess();
-        name = "YueliExplorer.1." + identity.User!.Value + "." + process.SessionId;
+        name = "YL-Explorer.1." + identity.User!.Value + "." + process.SessionId;
         gate = new Mutex(false, @"Local\" + name);
         try { owner = gate.WaitOne(0); }
         catch (AbandonedMutexException) { owner = true; }
@@ -81,7 +81,7 @@ internal sealed class LaunchPipe : IDisposable
 
     public static async Task Test(ExplorerWindow window)
     {
-        string fixture = "YueliExplorer.Test." + Guid.NewGuid().ToString("N");
+        string fixture = "YL-Explorer.Test." + Guid.NewGuid().ToString("N");
         using var pipe = new LaunchPipe(fixture);
         var expected = Path.GetPathRoot(Environment.SystemDirectory)!;
         var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);

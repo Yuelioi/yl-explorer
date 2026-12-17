@@ -1,22 +1,30 @@
 using System.Runtime.InteropServices;
 
-namespace YueliExplorer;
+namespace YLExplorer;
 
-internal sealed class ExplorerPane : Panel
+internal sealed partial class ExplorerPane(bool persistView = true) : Panel
 {
     private IExplorerBrowser? browser;
     private uint eventCookie;
-    private bool advised, initialized;
+    private bool advised, initialized, sited;
 
     public const string ThisPc = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
     private static readonly Guid BrowserClass = new("71F96385-DDD6-48D3-A0C1-AE06E8B055FB");
     private static readonly Guid ShellViewInterface = new("000214E3-0000-0000-C000-000000000046");
-    private const uint NoBorder = 0x40, NoPersistViewState = 0x80;
+    private const uint ShowFrames = 0x02, NoBorder = 0x40, NoPersistViewState = 0x80;
+    private const uint HeaderOnlyInDetails = 0x01000000; // FWF_NOHEADERINALLVIEWS
     public const uint ParentFolder = 0x2000, Back = 0x4000, Forward = 0x8000;
 
     public string? FolderPath { get; private set; }
+    public FolderSearch? Results { get; private set; }
+    private readonly List<FolderSearch?> travel = [];
+    private int position = -1, travelStep;
+    private FolderSearch? pendingSearch;
+    public bool CanGoBack => position > 0;
+    public bool CanGoForward => position + 1 < travel.Count;
     public string DisplayName { get; private set; } = "新标签";
     public event Action? FolderChanged;
+    public event Action? SelectionChanged;
     public event Action<string>? NavigationFailed;
 
     private NativeRect BoundsForBrowser() => new(0, 0, ClientSize.Width, ClientSize.Height);
@@ -29,10 +37,14 @@ internal sealed class ExplorerPane : Panel
         try
         {
             var bounds = BoundsForBrowser();
-            var settings = new FolderSettings(4, 0); // FVM_DETAILS
+            Check(((IObjectWithSite)browser).SetSite(new BrowserSite(() => SelectionChanged?.Invoke())));
+            sited = true;
+            // The browser creates its window border during Initialize.
+            Check(browser.SetOptions(ShowFrames | NoBorder | (persistView ? 0 : NoPersistViewState)));
+            var settings = new FolderSettings(uint.MaxValue, HeaderOnlyInDetails); // FVM_AUTO respects the folder's view.
             Check(browser.Initialize(Handle, in bounds, in settings));
             initialized = true;
-            Check(browser.SetOptions(NoBorder | NoPersistViewState));
+            Check(browser.SetPropertyBag("YL-Explorer"));
             Check(browser.Advise(new NavigationEvents(this), out eventCookie));
             advised = true;
         }
@@ -51,7 +63,7 @@ internal sealed class ExplorerPane : Panel
         {
             InitializeBrowser();
             const uint isFolder = 0x20000000; // SFGAO_FOLDER
-            int hr = SHParseDisplayName(input, 0, out nint id, isFolder, out uint attributes);
+            int hr = SHParseDisplayName(ShellItems.ParseLocation(input), 0, out nint id, isFolder, out uint attributes);
             try
             {
                 Check(hr);
@@ -60,19 +72,66 @@ internal sealed class ExplorerPane : Panel
                     NavigationFailed?.Invoke("不是文件夹：" + input);
                     return;
                 }
+                pendingSearch = null;
+                travelStep = 0;
                 Check(browser!.BrowseToIDList(id, 0));
             }
             finally { if (id != 0) Marshal.FreeCoTaskMem(id); }
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException)
-        { NavigationFailed?.Invoke("打不开：" + input + $"（0x{ex.HResult:X8}）"); }
+        { NavigationFailed?.Invoke("无法打开文件夹。请检查路径和访问权限，或按 Esc 恢复原地址。"); }
+    }
+
+    public void Search(FolderSearch search)
+    {
+        try
+        {
+            InitializeBrowser();
+            nint id = search.CreateId();
+            try
+            {
+                travelStep = 0;
+                pendingSearch = search;
+                Check(browser!.BrowseToIDList(id, 0));
+            }
+            finally { Marshal.FreeCoTaskMem(id); }
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidCastException)
+        {
+            pendingSearch = null;
+            NavigationFailed?.Invoke("无法搜索这个位置。请打开一个文件夹后重试。");
+        }
     }
 
     public void NavigateHistory(uint flag)
     {
         if (browser == null) return;
+        if (flag == ParentFolder && Results != null) { Navigate(Results.Scope, false); return; }
+        pendingSearch = null;
+        travelStep = flag switch { Back when CanGoBack => -1, Forward when CanGoForward => 1, _ => 0 };
         if (browser.BrowseToIDList(0, flag) < 0)
+        {
+            travelStep = 0;
             NavigationFailed?.Invoke("没有可跳转的位置");
+        }
+    }
+
+    private void Arrived(nint id)
+    {
+        // Keep only the scope and query. The native travel log owns the actual search PIDL.
+        if (travelStep != 0) position += travelStep;
+        else
+        {
+            travel.RemoveRange(position + 1, travel.Count - position - 1);
+            travel.Add(pendingSearch);
+            position = travel.Count - 1;
+        }
+        Results = travel[position];
+        travelStep = 0;
+        pendingSearch = null;
+        FolderPath = Results?.Scope ?? NameOf(id, ShellItems.ParsingName);
+        DisplayName = NameOf(id, 0) ?? FolderPath ?? "文件夹";
+        FolderChanged?.Invoke();
     }
 
     public bool HasNativeView()
@@ -82,6 +141,29 @@ internal sealed class ExplorerPane : Panel
         if (view == 0) return false;
         Marshal.Release(view);
         return hr >= 0;
+    }
+
+    internal T? View<T>() where T : class
+    {
+        if (browser == null || browser.GetCurrentView(typeof(T).GUID, out var ptr) < 0 || ptr == 0)
+            return null;
+        try { return (T)Marshal.GetObjectForIUnknown(ptr); }
+        finally { Marshal.Release(ptr); }
+    }
+
+    public string? SelectedFile()
+    {
+        var view = View<IFolderView>();
+        if (view == null) return null;
+        try
+        {
+            const uint selection = 1; // SVGIO_SELECTION
+            if (view.Items(selection, typeof(IShellItemArray).GUID, out var items) < 0 || items == null)
+                return null;
+            try { return ShellItems.SingleName(items, ShellItems.FileSystemPath); }
+            finally { Marshal.ReleaseComObject(items); }
+        }
+        finally { Marshal.ReleaseComObject(view); }
     }
 
     protected override void OnResize(EventArgs eventargs)
@@ -111,7 +193,8 @@ internal sealed class ExplorerPane : Panel
         browser = null;
         if (advised) _ = old.Unadvise(eventCookie);
         if (initialized) _ = old.Destroy();
-        advised = initialized = false;
+        if (sited) _ = ((IObjectWithSite)old).SetSite(null);
+        advised = initialized = sited = false;
         Marshal.FinalReleaseComObject(old);
     }
 
@@ -131,13 +214,13 @@ internal sealed class ExplorerPane : Panel
         public int OnViewCreated(nint view) => 0;
         public int OnNavigationComplete(nint id)
         {
-            owner.FolderPath = NameOf(id, 0x80028000); // SIGDN_DESKTOPABSOLUTEPARSING
-            owner.DisplayName = NameOf(id, 0) ?? owner.FolderPath ?? "文件夹";
-            owner.FolderChanged?.Invoke();
+            owner.Arrived(id);
             return 0;
         }
         public int OnNavigationFailed(nint id)
         {
+            owner.travelStep = 0;
+            owner.pendingSearch = null;
             owner.NavigationFailed?.Invoke("未能打开该文件夹");
             return 0;
         }

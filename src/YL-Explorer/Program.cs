@@ -1,26 +1,34 @@
-namespace YueliExplorer;
+namespace YLExplorer;
 
 internal static class Program
 {
     [STAThread]
     private static int Main(string[] args)
     {
+        // The lite installer starts its staged EXE before replacing an existing install.
+        // Reaching Main verifies both shared frameworks without opening a workspace.
+        if (args is ["--check-runtime" or "--check-runtime-ui"]) return 0;
         if (args.Length == 1 && args[0] is "--restore-explorer" or "--restore-explorer-if-current")
         {
             try
             {
-                var routing = new FolderRouting();
-                if (args[0] == "--restore-explorer-if-current") routing.DisableIfCurrent();
-                else routing.Disable();
+                new ShellIntegration().RestoreAll(args[0] == "--restore-explorer-if-current");
                 return 0;
             }
             catch { return 1; }
         }
-        ApplicationConfiguration.Initialize();
         bool smoke = args.Length is 2 or 3 && args[0] == "--smoke-test";
+        if (smoke) Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        ApplicationConfiguration.Initialize();
         bool shell = args.Length > 0 && args[0] == "--shell-folder";
         string[] locations = smoke ? [] : args;
-        if (shell)
+        if (args is ["--open-home"])
+        {
+            var home = (Workspace.Read(Workspace.DefaultPath).State.Options ?? Preferences.Default).Home;
+            locations = [home];
+            shell = true;
+        }
+        else if (shell)
         {
             if (args.Length != 2 || !ShellFolder.TryNormalize(args[1], out string folder))
             {
@@ -46,19 +54,19 @@ internal static class Program
             return 0;
         }
 
-        using var window = new ExplorerWindow(locations, smoke, shell);
+        if (!smoke)
+        {
+            using var session = new ExplorerSession(Workspace.DefaultPath);
+            session.Start(locations, shell);
+            pipe!.Listen(session.Receive);
+            Application.Run(session);
+            return Environment.ExitCode;
+        }
+        using var window = new ExplorerWindow([], true, false);
         Application.AddMessageFilter(window);
         try
         {
-            if (smoke)
-                window.Shown += async (_, _) => await RunSmoke(window, args[1], args.Length == 3 ? args[2] : null);
-            else
-                window.Shown += (_, _) => pipe!.Listen(path =>
-                {
-                    if (window.IsDisposed || !window.IsHandleCreated) return false;
-                    try { window.BeginInvoke(() => window.AcceptLaunch(path)); return true; }
-                    catch (InvalidOperationException) { return false; }
-                });
+            window.Shown += async (_, _) => await RunSmoke(window, args[1], args.Length == 3 ? args[2] : null);
             Application.Run(window);
             return Environment.ExitCode;
         }
@@ -67,7 +75,7 @@ internal static class Program
 
     private static async Task RunSmoke(ExplorerWindow window, string report, string? preview)
     {
-        string scratch = Path.Combine(Path.GetTempPath(), "YueliExplorer-" + Guid.NewGuid().ToString("N"));
+        string scratch = Path.Combine(Path.GetTempPath(), "YL-Explorer-" + Guid.NewGuid().ToString("N"));
         try
         {
             Directory.CreateDirectory(scratch);
@@ -81,7 +89,7 @@ internal static class Program
                 image.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
             }
             await LaunchPipe.Test(window);
-            File.WriteAllText(report, "PASS: native navigation, pin, tab reorder/reopen, lazy restore, favorites, backup recovery, isolated routing, extension manifests and same-user IPC.");
+            File.WriteAllText(report, "PASS: integrated frame and restore, native navigation, breadcrumb drive menu, compact panes, pin, reorder/reopen, multi-window transfer and restore, grouped bookmarks, folder search, locate, selection, views, shell copy/move, ZIP, text/image previews, backup recovery, isolated routing, folder and selection extensions and same-user IPC. Settings: per-window and shared options, tab policy, shortcuts, version checks, shell integration and tool state.");
         }
         catch (Exception e)
         {

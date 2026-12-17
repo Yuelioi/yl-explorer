@@ -3,18 +3,18 @@ param([ValidateSet('Status','Enable','Disable','Test')][string]$Action = 'Status
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$exe = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\src\YueliExplorer\bin\Release\net10.0-windows\YueliExplorer.exe'))
+$exe = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\src\YL-Explorer\bin\Release\net10.0-windows\YL-Explorer.exe'))
 # Use a unique static verb instead of overwriting Explorer's own "open" verb.
-$verb = 'YueliExplorer.OpenFolder'
-$label = 'Open in Yueli Explorer'
+$verb = 'YL-Explorer.OpenFolder'
+$label = 'Open in YL-Explorer'
 # Appending \. avoids a trailing backslash escaping a closing quote (e.g. E:\).
 $command = '"' + $exe + '" --shell-folder "%1\."'
 $hk = [Microsoft.Win32.Registry]::CurrentUser
 $root = 'Software\Classes'
-$state = 'Software\YueliExplorer\FolderRouting'
+$state = 'Software\Yueli\YL-Explorer\FolderRouting'
 $classes = @('Directory','Drive')
 $testPrefix = $null
-$lock = [Threading.Mutex]::new($false, 'Local\YueliExplorer.FolderRouting')
+$lock = [Threading.Mutex]::new($false, 'Local\YL-Explorer.FolderRouting')
 $owned = $false
 
 function Read-Value([string]$Path, [string]$Name = '') {
@@ -61,13 +61,13 @@ function Matches($value, [string]$Expected) {
 
 function Notify-Shell {
     if ($testPrefix) { return }
-    if (-not ('YueliExplorer.RoutingNotice' -as [type])) {
-        Add-Type -Namespace YueliExplorer -Name RoutingNotice -MemberDefinition @'
+    if (-not ('YLExplorer.RoutingNotice' -as [type])) {
+        Add-Type -Namespace YLExplorer -Name RoutingNotice -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("shell32.dll")]
 public static extern void SHChangeNotify(int eventId, uint flags, System.IntPtr first, System.IntPtr second);
 '@
     }
-    [YueliExplorer.RoutingNotice]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+    [YLExplorer.RoutingNotice]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
 }
 
 function Get-Journal {
@@ -182,13 +182,13 @@ function Assert([bool]$Ok, [string]$Message) {
 
 function Test-Routing {
     # This does not write HKCU\Software\Classes or broadcast to Windows.
-    $script:testPrefix = 'Software\YueliExplorer.RoutingTest.' + [Guid]::NewGuid().ToString('N')
+    $script:testPrefix = 'Software\YL-Explorer.RoutingTest.' + [Guid]::NewGuid().ToString('N')
     $script:root = "$testPrefix\Classes"
     $script:state = "$testPrefix\State"
     $directory = "$root\Directory\shell"
     $drive = "$root\Drive\shell"
     try {
-        Write-Value $directory '' 'ExpandString' '%YUELI_TEST_UNEXPANDED%'
+        Write-Value $directory '' 'ExpandString' '%YL_EXPLORER_TEST_UNEXPANDED%'
         Write-Value $directory 'Unrelated' 'String' 'untouched'
         Enable-Routing
         $before = (Read-Value $state 'Journal').Data
@@ -197,7 +197,7 @@ function Test-Routing {
         Assert ((@(Get-Status).Where({$_.OwnDefault -and $_.OwnHandler})).Count -eq 2) 'both handlers installed'
         Disable-Routing
         $old = Read-Value $directory
-        Assert ($old.Kind -ceq 'ExpandString' -and $old.Data -ceq '%YUELI_TEST_UNEXPANDED%') 'restore exact unexpanded value and kind'
+        Assert ($old.Kind -ceq 'ExpandString' -and $old.Data -ceq '%YL_EXPLORER_TEST_UNEXPANDED%') 'restore exact unexpanded value and kind'
         Assert (!(Key-Exists "$root\Drive")) 'remove only the newly created drive keys'
         Assert ((Read-Value $directory 'Unrelated').Data -ceq 'untouched') 'preserve unrelated values'
         Assert (!(Key-Exists "$directory\$verb")) 'remove own verb'
@@ -224,7 +224,7 @@ function Test-Routing {
         Assert (!(Key-Exists "$directory\$verb")) 'conflict preflight must write neither handler'
         'PASS: scratch HKCU only; enable, idempotence, rollback, exact value types, conflict checks and later defaults.'
     } finally {
-        if ($testPrefix -match '^Software\\YueliExplorer\.RoutingTest\.[0-9a-f]{32}$') {
+        if ($testPrefix -match '^Software\\YL-Explorer\.RoutingTest\.[0-9a-f]{32}$') {
             $hk.DeleteSubKeyTree($testPrefix, $false)
         }
     }

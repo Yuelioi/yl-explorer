@@ -1,4 +1,4 @@
-namespace YueliExplorer;
+namespace YLExplorer;
 
 internal static class ShellFolder
 {

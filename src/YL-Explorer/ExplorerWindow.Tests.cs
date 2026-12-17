@@ -1,0 +1,527 @@
+using System.IO.Compression;
+
+namespace YLExplorer;
+
+internal sealed partial class ExplorerWindow
+{
+    private void TestWindowFrame()
+    {
+        var original = Bounds;
+        string? normalHint = tips.GetToolTip(maximize);
+        if (string.IsNullOrWhiteSpace(normalHint) || normalHint != maximize.AccessibleName)
+            throw new InvalidOperationException("Missing or inconsistent window action hint");
+        for (int i = 0; i < 2; i++)
+        {
+            maximize.PerformClick();
+            if (WindowState != FormWindowState.Maximized ||
+                !Screen.FromHandle(Handle).WorkingArea.Contains(RectangleToScreen(ClientRectangle)))
+                throw new InvalidOperationException("Maximizing covered the taskbar or left window controls off screen");
+            if (string.IsNullOrWhiteSpace(maximize.AccessibleName) || maximize.AccessibleName == normalHint ||
+                tips.GetToolTip(maximize) != maximize.AccessibleName)
+                throw new InvalidOperationException("Maximizing left a stale window action hint");
+            maximize.PerformClick();
+            if (WindowState != FormWindowState.Normal || Bounds != original)
+                throw new InvalidOperationException($"Window restoration changed the frame from {original} to {Bounds}");
+            if (maximize.AccessibleName != normalHint || tips.GetToolTip(maximize) != normalHint)
+                throw new InvalidOperationException("Restoring left a stale window action hint");
+        }
+        if (PointToScreen(Point.Empty).Y != Top || strip.Right > minimize.Left ||
+            closeWindow.Right > ClientSize.Width || strip.Height > layout.Top ||
+            FrameHit(new Point(maximize.Left + maximize.Width / 2, maximize.Height / 2)) != HitMaxButton)
+            throw new InvalidOperationException("Tab strip is not sharing the caption with usable window controls");
+    }
+
+    private async Task TestAddressNavigation(string scratch)
+    {
+        var pane = OpenTab(scratch, false)!;
+        await ExpectPath(pane, scratch);
+        TestNavigationText();
+        TestTabOverflow();
+        int original = selected;
+        var draft = find.Controls.OfType<TextBox>().Single();
+        draft.Text = "尚未提交 & 文档";
+        Select(0);
+        if (find.Query != "" || CaptureWorkspace().Tabs[original].Query != null)
+            throw new InvalidOperationException("Search draft leaked into a different tab or saved state");
+        Select(original);
+        if (find.Query != "尚未提交 & 文档")
+            throw new InvalidOperationException("Switching tabs discarded an unfinished search");
+        draft.Clear();
+        if (left.Panel1Collapsed || navigation.Bounds != left.Panel1.ClientRectangle || left.Panel1.Controls.Count != 1)
+            throw new InvalidOperationException("Extra controls displaced the native navigation tree");
+        var letter = Path.GetPathRoot(Environment.SystemDirectory)!;
+        var second = OpenTab(ExplorerPane.ThisPc, false)!;
+        await ExpectPath(second, ExplorerPane.ThisPc);
+        var drives = crumbs.DriveMenu().Items.OfType<ToolStripMenuItem>().ToArray();
+        if (!drives.Select(d => (string)d.Tag!).SequenceEqual(Directory.GetLogicalDrives(), StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The path menu does not match Windows drives");
+        var disk = drives.Single(b => Same((string)b.Tag!, letter));
+        if (drives.Any(d => d.Checked)) throw new InvalidOperationException("This PC inherited a drive selection");
+        await WaitUntil(() => (ModifierKeys & Keys.Control) == 0, "Ctrl is held during the same-tab drive test");
+        disk.PerformClick();
+        await ExpectPath(second, letter);
+        string? CheckedDrive() => crumbs.DriveMenu().Items.OfType<ToolStripMenuItem>().SingleOrDefault(b => b.Checked)?.Tag as string;
+        if (!Same(CheckedDrive(), letter)) throw new InvalidOperationException("Address menu lost the current drive");
+        await WaitUntil(() => Same(navigation.SelectedLocation(), letter),
+            "Selecting a drive did not synchronize the folder view and navigation tree");
+        bool unexpectedBrowse = false;
+        void OnTreeBrowse(string path, bool newTab) => unexpectedBrowse = true;
+        navigation.Browse += OnTreeBrowse;
+        try
+        {
+            navigation.Focus();
+            Select(original);
+            // Allow the Shell's deferred selection notification to reach the focused tree.
+            await Task.Delay(350);
+            if (unexpectedBrowse || Active != pane || !Same(pane.FolderPath, scratch))
+                throw new InvalidOperationException("Tree synchronization navigated away from the restored folder");
+        }
+        finally { navigation.Browse -= OnTreeBrowse; }
+        Select(tabs.Count - 1);
+        if (!Same(CheckedDrive(), letter)) throw new InvalidOperationException("Restoring the tab lost its drive");
+        CloseTab();
+        CloseTab();
+    }
+
+    private void TestTabOverflow()
+    {
+        using var bar = new TabStrip { Size = new Size(ScalePx(670), strip.Height) };
+        var items = Enumerable.Range(1, 14).Select(i => ("素材", Path.Combine(Path.GetTempPath(),
+            $"系列 {i}", "素材"), false, false)).ToArray();
+        bar.RefreshTabs(items, 13);
+        var visible = bar.Controls.OfType<Button>().Where(b => b.Image != null && b.Text == "素材")
+            .OrderBy(b => b.Left).ToArray();
+        if (visible.Length < 2 || visible.Length >= items.Length)
+            throw new InvalidOperationException("Tab overflow did not preserve a visible group");
+        int left = visible[0].Left;
+        int target = items.Length - visible.Length;
+        bar.RefreshTabs(items, target);
+        if (!bar.Controls.OfType<Button>().Any(b => b.Left == left && b.AccessibleDescription == items[target].Item2))
+            throw new InvalidOperationException("Selecting a visible tab moved the tab strip");
+        using var all = bar.OverflowMenu();
+        int chosen = -1;
+        bar.SelectTab += index => chosen = index;
+        all.Items[0].PerformClick();
+        if (chosen != 0 || all.Items[0].Text == all.Items[1].Text ||
+            all.Items.OfType<ToolStripMenuItem>().Single(i => i.Checked) != all.Items[target])
+            throw new InvalidOperationException("Same-name tabs are ambiguous or select the wrong target");
+    }
+
+    private void TestNavigationText()
+    {
+        var bar = find.Parent!;
+        var search = find.Controls.OfType<TextBox>().Single();
+        var normal = bar.Font;
+        using var larger = new Font(normal.FontFamily, normal.Size * 2, normal.Style, normal.Unit);
+        void CheckLine(TextBox box)
+        {
+            var host = box.Parent!;
+            if (box.Height < box.Font.Height || box.Top <= 0 || box.Bottom >= host.ClientSize.Height ||
+                host.Controls.OfType<Button>().Any(b => b.Visible && b.Bounds.IntersectsWith(box.Bounds)))
+                throw new InvalidOperationException("Navigation text is clipped or overlaps a command");
+        }
+        try
+        {
+            // Also cover a font larger than the default row on a single 96 DPI test screen.
+            foreach (var font in new[] { larger, normal })
+            {
+                bar.Font = font;
+                crumbs.Edit();
+                CheckLine(address);
+                crumbs.EndEdit();
+                CheckLine(search);
+                search.Text = "项目文件 2026";
+                CheckLine(search);
+                search.Clear();
+            }
+        }
+        finally
+        {
+            bar.ResetFont();
+            crumbs.EndEdit();
+            search.Clear();
+        }
+    }
+
+    private async Task TestFileWorkflows(string scratch)
+    {
+        string root = Directory.CreateDirectory(Path.Combine(scratch, "项目 & 记录")).FullName;
+        string sub = Directory.CreateDirectory(Path.Combine(root, "十二月")).FullName;
+        string source = Path.Combine(sub, "年度方案.txt");
+        File.WriteAllText(source, "留住中文预览");
+        File.WriteAllText(Path.Combine(root, "周报.md"), "week");
+        string copy = Directory.CreateDirectory(Path.Combine(scratch, "复制到")).FullName;
+        string moved = Directory.CreateDirectory(Path.Combine(scratch, "移动到")).FullName;
+        var pane = OpenTab(root, false)!;
+        await ExpectPath(pane, root);
+        await WaitUntil(() => pane.Count(false) == 2, "Fixture enumeration failed");
+        var parts = FolderAddress.Parts(source, "年度方案").ToArray();
+        if (!Same(parts[^2].Path, sub) || !Same(parts[^3].Path, root))
+            throw new InvalidOperationException("Breadcrumb lost the parent folder");
+        address.Text = "十二月";
+        find.Controls.OfType<TextBox>().Single().Text = "目录草稿";
+        NavigateAddress();
+        await ExpectPath(pane, sub);
+        if (find.Query != "") throw new InvalidOperationException("A draft followed navigation to a different directory");
+        History(ExplorerPane.Back);
+        await ExpectPath(pane, root);
+        Search("方案", false);
+        await WaitUntil(() => pane.Results?.Query == "方案" && pane.Count(false) == 1, "Nested native search failed");
+        RunCommand(FileCommand.SelectAll, ribbon);
+        await WaitUntil(() => Same(pane.SelectedFile(), source) && preview.DisplayedText.Contains("留住中文预览"),
+            "Native search selection did not reach preview");
+        Select(0);
+        if (find.Query.Length != 0) throw new InvalidOperationException("Search query leaked to a different tab");
+        Select(tabs.Count - 1);
+        if (find.Query != "方案") throw new InvalidOperationException("Search box lost tab state");
+        RunCommand(FileCommand.Locate, ribbon);
+        await ExpectPath(pane, sub);
+        await WaitUntil(() => Same(pane.SelectedFile(), source), "Locate did not select the intended item");
+        History(ExplorerPane.Back);
+        await WaitUntil(() => pane.Results?.Query == "方案" && Same(pane.FolderPath, root), "Back lost the search scope");
+        Search("*.md", false);
+        await WaitUntil(() => pane.Results?.Query == "*.md" && pane.Count(false) == 1, "Wildcard search failed");
+        pane.ChangeSelection(SelectionChange.All);
+        if (pane.SelectedFile() != Path.Combine(root, "周报.md")) throw new InvalidOperationException("Unexpected search result");
+        ClearSearch();
+        await WaitUntil(() => pane.Results == null && Same(pane.FolderPath, root) && pane.Count(false) == 2, "Clear search lost the folder");
+        pane.ChangeSelection(SelectionChange.All);
+        if (pane.Count(true) != 2) throw new InvalidOperationException("Select all failed");
+        pane.ChangeSelection(SelectionChange.Invert);
+        if (pane.Count(true) != 0) throw new InvalidOperationException("Invert all failed");
+        // The item count can be ready while Shell is still resolving the individual children.
+        // Exercise the same asynchronous reveal as the Locate command.
+        if (Current?.Pane != pane) throw new InvalidOperationException("Clear search left the original tab");
+        RevealChild(Current, sub);
+        await WaitUntil(() => pane.Count(true) == 1 && Same(pane.SelectedFolder(), sub), "Folder selection failed");
+        pane.ChangeSelection(SelectionChange.Invert);
+        if (pane.Count(true) != 1 || !Same(pane.SelectedFile(), Path.Combine(root, "周报.md")))
+            throw new InvalidOperationException("Invert selection failed");
+        pane.ChangeSelection(SelectionChange.Invert);
+        if (!Same(pane.SelectedFolder(), sub)) throw new InvalidOperationException("Inverting twice lost the folder");
+        pane.ChangeSelection(SelectionChange.None);
+        if (pane.Count(true) != 0) throw new InvalidOperationException("Clear selection failed");
+        pane.ChangeSelection(SelectionChange.Invert);
+        if (pane.Count(true) != 2) throw new InvalidOperationException("Inverting an empty selection missed rows");
+        pane.ChangeSelection(SelectionChange.None);
+        pane.ChangeView(3);
+        if (pane.ViewOptions().Mode != 3) throw new InvalidOperationException("List mode was not applied");
+        pane.Sort(PropertyKey.Name, true);
+        pane.ChangeView(4);
+        AssertSort(pane, PropertyKey.Name, 1);
+        pane.Sort(PropertyKey.Modified, false);
+        AssertSort(pane, PropertyKey.Modified, -1);
+        pane.Group(PropertyKey.Type, true);
+        pane.Group(default, true);
+        pane.ChangeSelection(SelectionChange.All);
+        pane.WithSelection(items =>
+        {
+            if (!FileOperations.Transfer(Handle, items, copy, false, undo: false))
+                throw new InvalidOperationException("Copy cancelled");
+        });
+        pane.Navigate(copy, false);
+        await ExpectPath(pane, copy);
+        await WaitUntil(() => pane.Count(false) == 2, "Copied files missing");
+        pane.ChangeSelection(SelectionChange.All);
+        pane.WithSelection(items =>
+        {
+            if (!FileOperations.Transfer(Handle, items, moved, true, undo: false))
+                throw new InvalidOperationException("Move cancelled");
+        });
+        if (!File.Exists(source) || Directory.EnumerateFileSystemEntries(copy).Any() ||
+            File.ReadAllText(Path.Combine(moved, "十二月", "年度方案.txt")) != File.ReadAllText(source))
+            throw new InvalidOperationException("Shell move did not preserve the source copy and nested files");
+        CloseTab();
+        await TestArchives(scratch, root);
+        await TestWindows(scratch, root, sub);
+        Directory.Delete(moved, true);
+        Directory.Delete(copy, true);
+        Directory.Delete(root, true);
+    }
+
+    private static async Task TestArchives(string scratch, string root)
+    {
+        Directory.CreateDirectory(Path.Combine(root, "空文件夹"));
+        string file = Path.Combine(scratch, "档案.zip");
+        string output = Path.Combine(scratch, "解压");
+        await ArchiveJob.Create([root], file, CancellationToken.None);
+        File.WriteAllText(file + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3");
+        await ArchiveJob.Extract(file, output, CancellationToken.None);
+        string extracted = Path.Combine(output, Path.GetFileName(root));
+        string txt = Path.Combine(extracted, "十二月", "年度方案.txt");
+        if (!Directory.Exists(Path.Combine(extracted, "空文件夹")) || File.ReadAllText(txt) != "留住中文预览" ||
+            !File.ReadAllText(txt + ":Zone.Identifier").Contains("ZoneId=3"))
+            throw new InvalidOperationException("ZIP did not preserve names, contents, empty folders and origin");
+        try { await ArchiveJob.Extract(file, output, CancellationToken.None); throw new InvalidOperationException("Existing folder overwritten"); }
+        catch (IOException) { }
+        Directory.Delete(output, true);
+        File.Delete(file);
+        try { await ArchiveJob.Create([root], file, new CancellationToken(true)); throw new InvalidOperationException("ZIP cancellation ignored"); }
+        catch (OperationCanceledException) { }
+        if (File.Exists(file)) throw new InvalidOperationException("Cancelled ZIP was published");
+        using (var zip = ZipFile.Open(file, ZipArchiveMode.Create)) zip.CreateEntry("../outside.txt");
+        try { await ArchiveJob.Extract(file, output, CancellationToken.None); throw new InvalidOperationException("Unsafe ZIP was accepted"); }
+        catch (InvalidDataException) { }
+        if (Directory.Exists(output) || File.Exists(Path.Combine(scratch, "outside.txt")))
+            throw new InvalidOperationException("Invalid archive wrote outside the destination or left partial files");
+        File.Delete(file);
+    }
+
+    private static async Task TestWindows(string scratch, string root, string sub)
+    {
+        var stateFile = Path.Combine(scratch, "windows.json");
+        using (var session = new ExplorerSession(stateFile, true))
+        {
+            session.Start([root], false);
+            var one = session.Windows.Single();
+            await ExpectPath(one.Active!, root);
+            var live = one.OpenTab(sub, false)!;
+            await ExpectPath(live, sub);
+            live.Navigate(root, false);
+            await ExpectPath(live, root);
+            one.DetachTab(1);
+            var two = session.Windows[1];
+            if (one.tabs.Count != 1 || two.Active != live || !live.HasNativeView() || live.FindForm() != two)
+                throw new InvalidOperationException("Detaching did not transfer the live shell view");
+            two.History(ExplorerPane.Back);
+            await ExpectPath(live, sub);
+            two.ToggleFavorite();
+            if (!one.favorites.Any(f => Same(f.Path, sub))) throw new InvalidOperationException("Bookmarks were not shared");
+            one.OpenBookmarkGroup([root, sub, sub]);
+            if (one.tabs.Count != 2 || one.Current?.Location != root || one.tabs[1].Pane != null)
+                throw new InvalidOperationException("Bookmark group did not deduplicate and open additional tabs lazily");
+            one.CloseRange(0, true);
+            if (one.tabs.Count != 1) throw new InvalidOperationException("Close right left a tab open");
+            two.TransferTab(0, one, 0);
+            if (session.Windows.Count != 1 || one.Active != live || !live.HasNativeView() || live.FindForm() != one)
+                throw new InvalidOperationException("Merging closed the destination or destroyed the view");
+            one.NewWindow();
+            var other = session.Windows[1];
+            await ExpectPath(other.Active!, sub);
+            other.ribbon.SetCollapsed(true);
+            other.ToggleDetails();
+            other.OpenTab(root, false, query: "方案");
+            await WaitUntil(() => other.Active?.Results?.Query == "方案" && other.Active.Count(false) == 1,
+                "New tab search did not retain its scope");
+            session.ExitAll();
+        }
+        using (var next = new ExplorerSession(stateFile, true))
+        {
+            next.Start([], false);
+            if (next.Windows.Count != 2 || !next.Windows.Any(w => w.showDetails && w.ribbon.Collapsed) ||
+                !next.Windows.All(w => w.tabs.Count == 2 && w.tabs.Count(t => t.Pane != null) == 1))
+                throw new InvalidOperationException("Restoring multiple windows lost tabs or per-window settings");
+            var secondary = next.Windows.First(w => w.showDetails);
+            var primary = next.Windows.First(w => w != secondary);
+            await WaitUntil(() => secondary.Active?.Results?.Query == "方案" && secondary.find.Query == "方案",
+                "Saved search tab did not restore");
+            secondary.CloseTab();
+            await ExpectPath(secondary.Active!, sub);
+            primary.Close();
+            if (!next.Receive(root)) throw new InvalidOperationException("Window handoff was unavailable");
+            await WaitUntil(() => Same(secondary.Active?.FolderPath, root), "Closing a window broke handoff");
+            secondary.Close();
+            if (Workspace.Read(stateFile).State.OtherWindows?.Length > 0)
+                throw new InvalidOperationException("A closed window was persisted");
+        }
+        File.Delete(stateFile);
+        File.Delete(stateFile + ".bak");
+    }
+
+    private static async Task TestPreferences(string scratch)
+    {
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (Application.ProductName != "YL-Explorer" ||
+            !Same(Workspace.DefaultPath, Path.Combine(appData, "Yueli", Application.ProductName, "workspace.json")))
+            throw new InvalidOperationException("Product and workspace identity do not match");
+        string path = Path.Combine(scratch, "preferences.json");
+        string location = Path.GetFullPath(scratch);
+        var custom = Preferences.Default with
+        {
+            Home = location, NewTab = NewTabLocation.Current, PlaceNext = true, ReuseExternal = false,
+            WheelSwitch = false, LastTab = LastTabAction.ReturnHome, ExpandComputer = false, FollowFolder = false,
+            Theme = BarTheme.Dark, TabWidth = 144, Shortcuts = new() { [TabAction.New] = Keys.Control | Keys.J }
+        };
+        if (!KeyMap.Valid(custom) || KeyMap.Problem(Keys.Control | Keys.W, TabAction.New, custom) == null ||
+            KeyMap.Problem(Keys.Control | Keys.C, TabAction.New, custom) == null ||
+            KeyMap.Problem(Keys.J, TabAction.New, custom) == null)
+            throw new InvalidOperationException("Shortcut validation did not protect existing commands");
+        var available = SettingsDialog.ReleaseVersion(
+            """{"release":{"platform":"windows","architecture":"amd64","version":"0.6.1","channel":"stable"}}"""u8.ToArray());
+        if (available <= new Version(0, 6, 0)) throw new InvalidOperationException("Release comparison failed");
+        bool refused = false;
+        try { SettingsDialog.ReleaseVersion("""{"release":{"channel":"beta","version":"0.7.0"}}"""u8.ToArray()); }
+        catch (InvalidDataException) { refused = true; }
+        if (!refused) throw new InvalidOperationException("An incompatible release was accepted");
+        var diagnostics = SettingsDialog.DiagnosticSummary(144);
+        if (!diagnostics.Contains("150%") || !diagnostics.Contains("144 DPI") ||
+            diagnostics.Contains(Path.DirectorySeparatorChar) || diagnostics.Contains(Path.AltDirectorySeparatorChar))
+            throw new InvalidOperationException("Diagnostics missed the display scale or included a path");
+
+        try
+        {
+            using (var session = new ExplorerSession(path, true))
+            {
+                session.Start([location], false);
+                var first = session.Windows.Single();
+                await ExpectPath(first.Active!, location);
+                // A closing owner can release the dialog before the caller leaves its using scope.
+                using (var dialog = new SettingsDialog(first.Options, first.ViewChoices, first.CommandsDirectory,
+                    (_, _) => throw new InvalidOperationException("Closing settings saved changes")))
+                    dialog.Close();
+                first.NewWindow();
+                var second = session.Windows[1];
+                await ExpectPath(second.Active!, location);
+                first.SavePreferences(custom, first.ViewChoices with { Bookmarks = false, Preview = false, Collapse = true });
+                if (second.Options != custom || !second.showBookmarks || first.showBookmarks || !first.ribbon.Collapsed)
+                    throw new InvalidOperationException("Global settings and per-window choices were mixed");
+                first.AddExternal(location, false);
+                if (first.tabs.Count != 2) throw new InvalidOperationException("External duplicates were suppressed");
+                first.Select(0);
+                var right = first.tabs[1];
+                if (first.RunBinding(Keys.Control | Keys.T) || !first.RunBinding(Keys.Control | Keys.J) ||
+                    first.selected != 1 || first.tabs.Count != 3 || first.tabs[2] != right)
+                    throw new InvalidOperationException("New key binding or adjacent insertion failed");
+                await ExpectPath(first.Active!, location);
+                first.CloseRange(0, false);
+                first.CloseTab();
+                if (first.IsDisposed || first.tabs.Count != 1) throw new InvalidOperationException("Last tab closed the window");
+                await ExpectPath(first.Active!, location);
+                first.SavePreferences(custom with { ReuseExternal = true }, first.ViewChoices with { Restore = false });
+                first.AddExternal(location, false);
+                if (first.tabs.Count != 1) throw new InvalidOperationException("External folder was duplicated");
+                session.ExitAll();
+            }
+            using (var restart = new ExplorerSession(path, true))
+            {
+                restart.Start([], false);
+                var window = restart.Windows.Single();
+                await ExpectPath(window.Active!, location);
+                if (window.RestoreEnabled || window.Options.Theme != BarTheme.Dark || window.Options.TabWidth != 144 ||
+                    window.Options.WheelSwitch || window.Options.Binding(TabAction.New) != (Keys.Control | Keys.J))
+                    throw new InvalidOperationException("Preferences were lost when session restore was disabled");
+                window.SavePreferences(Preferences.Default with { Home = Preferences.QuickAccess }, window.ViewChoices);
+                window.NewTab();
+                await WaitUntil(() => window.Active?.HasNativeView() == true && window.Active.FolderPath != null,
+                    "Quick access did not open in a new tab");
+                restart.ExitAll();
+            }
+        }
+        finally { File.Delete(path); File.Delete(path + ".bak"); }
+    }
+
+    private async Task TestPreview(string scratch)
+    {
+        string source = Path.Combine(scratch, "预览 test.cs"), image = Path.Combine(scratch, "picture.jpg");
+        const string sample = "class Test { string title = \"中文 📁\"; }";
+        File.WriteAllText(source, sample);
+        using (var bitmap = new Bitmap(50, 50))
+            bitmap.Save(image, System.Drawing.Imaging.ImageFormat.Jpeg);
+        try
+        {
+            var pane = OpenTab(scratch)!;
+            await ExpectPath(pane, scratch);
+            await WaitUntil(() => SelectFileInView(source), "Shell did not select the code file");
+            await WaitUntil(() => preview.DisplayedText.Contains(sample) && preview.CurrentPath == source,
+                "Selected source did not render");
+            address.Text = "typing";
+            ToggleFavorite();
+            ToggleFavorite();
+            if (address.Text != "typing") throw new InvalidOperationException("Bookmarking interrupted address editing");
+            SyncAddress();
+            TogglePreview();
+            if (preview.CurrentPath != null || !right.Panel2Collapsed || preview.DisplayedText.Length != 0)
+                throw new InvalidOperationException("Hiding preview retained its file");
+            TogglePreview();
+            await WaitUntil(() => preview.CurrentPath == source && preview.DisplayedText.Contains(sample), "Preview did not reopen");
+            await WaitUntil(() => SelectFileInView(image), "Shell did not select the image");
+            await WaitUntil(() => preview.HasPicture && preview.CurrentPath == image, "Image did not render");
+            Select(0);
+            if (preview.HasPicture || preview.CurrentPath != null) throw new InvalidOperationException("Preview leaked between tabs");
+            Select(tabs.Count - 1);
+            await WaitUntil(() => preview.HasPicture && preview.CurrentPath == image, "Reactivated tab lost preview");
+            CloseTab();
+            if (!pane.IsDisposed || pane.HasNativeView() || preview.HasPicture || preview.CurrentPath == image)
+                throw new InvalidOperationException("Closing the tab retained its file view or image");
+            // Let the next tab process its queued Shell selection before checking final state and deleting the fixture.
+            await WaitUntil(() => !previewQueued, "Closing the image tab left a preview update pending");
+            if (preview.HasPicture || preview.CurrentPath == image)
+                throw new InvalidOperationException("A late Shell selection restored the closed image");
+            var previousSize = ClientSize;
+            int preferredWidth = previewWidth;
+            ClientSize = new Size(ScalePx(610), ScalePx(460));
+            ribbon.ShowPage(2);
+            var compact = CaptureWorkspace();
+            if (left.Panel1Collapsed || !right.Panel2Collapsed || !navigation.Visible || !crumbs.Visible || !find.Visible ||
+                !compact.ShowTree || !compact.ShowPreview || content.Width < ScalePx(300))
+                throw new InvalidOperationException("Compact layout lost navigation, file space or the user's pane choices");
+            Select(0);
+            crumbs.Edit();
+            if (!address.Visible || address.SelectionLength != address.TextLength ||
+                !Same(address.Text, Environment.GetFolderPath(Environment.SpecialFolder.Windows)) ||
+                address.Right > star.Left || !crumbs.ClientRectangle.Contains(star.Bounds) ||
+                crumbs.Bounds.IntersectsWith(find.Bounds) || find.Bounds.IntersectsWith(navigationToggle.Bounds))
+                throw new InvalidOperationException("Narrow address editing lost the path or overlapped a command");
+            crumbs.EndEdit();
+            previewToggle.PerformClick();
+            if (!left.Panel1Collapsed || right.Panel2Collapsed)
+                throw new InvalidOperationException("Narrow window did not leave room for the file view");
+            ToggleTree();
+            if (left.Panel1Collapsed || !right.Panel2Collapsed)
+                throw new InvalidOperationException("Navigation pane did not reopen on first click in a narrow window");
+            ClientSize = previousSize;
+            if (left.Panel1Collapsed || !PreviewVisible) throw new InvalidOperationException("Widening lost a pane");
+            navigationToggle.PerformClick();
+            if (!left.Panel1Collapsed || CaptureWorkspace().ShowTree)
+                throw new InvalidOperationException("Hiding navigation was not persisted");
+            ClientSize = new Size(ScalePx(610), ScalePx(460));
+            if (!left.Panel1Collapsed || !PreviewVisible)
+                throw new InvalidOperationException("Compact mode overrode hidden navigation");
+            navigationToggle.PerformClick();
+            if (left.Panel1Collapsed || !right.Panel2Collapsed) throw new InvalidOperationException("Navigation did not return");
+            TogglePreview();
+            ribbon.SetCollapsed(true);
+            ribbon.SetCollapsed(false);
+            TogglePreview();
+            ToggleBookmarks();
+            if (content.Height != right.ClientSize.Height)
+                throw new InvalidOperationException("Collapsing the two bars left unused space in the file view");
+            var saved = CaptureWorkspace();
+            if (saved.ShowBookmarks || saved.ShowPreview) throw new InvalidOperationException("Pane visibility not captured");
+            ToggleBookmarks();
+            TogglePreview();
+            ClientSize = previousSize;
+            if (previewWidth != preferredWidth)
+                throw new InvalidOperationException("Narrow window overwrote the preferred preview width");
+        }
+        finally { File.Delete(source); File.Delete(image); }
+        if (File.Exists(source) || File.Exists(image))
+            throw new InvalidOperationException("A preview file is still present after deletion");
+    }
+
+    private static void AssertSort(ExplorerPane pane, PropertyKey property, int direction)
+    {
+        if (pane.ViewOptions().Mode != 4 || pane.View<IFolderView2>() is not { } view)
+            throw new InvalidOperationException("Details view was not applied");
+        try
+        {
+            if (view.GetSortColumns(out var sorted, 1) < 0 || sorted != new SortColumn(property, direction))
+                throw new InvalidOperationException("The details view lost the requested sort column or direction");
+        }
+        finally { System.Runtime.InteropServices.Marshal.ReleaseComObject(view); }
+    }
+
+    private static async Task WaitUntil(Func<bool> condition, string message)
+    {
+        for (int i = 0; i < 150; i++)
+        {
+            await Task.Delay(40);
+            if (condition()) return;
+        }
+        throw new InvalidOperationException(message);
+    }
+
+    // Select through the actual Shell view so that the test covers native selection notifications.
+    private bool SelectFileInView(string path) =>
+        Active?.SelectChild(path) == true && Same(Active.SelectedFile(), path);
+}

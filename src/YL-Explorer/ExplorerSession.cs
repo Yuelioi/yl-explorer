@@ -25,6 +25,8 @@ internal sealed class ExplorerSession(string path, bool testing = false) : Appli
                     Open(state.ForWindow(secondary), [], false, false);
             recent = Open(state, args, shell, recovered);
             context = SynchronizationContext.Current;
+            // Only a missing workspace is a first run. Restores and additional windows never start a tour.
+            if (!recovered && ReferenceEquals(state, Workspace.Empty)) recent.StartGuide();
         }
         finally { starting = false; }
     }

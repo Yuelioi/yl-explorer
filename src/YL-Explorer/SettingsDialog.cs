@@ -37,6 +37,7 @@ internal sealed partial class SettingsDialog : Form
     private const AnchorStyles Across = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
     private const AnchorStyles Stretch = Across | AnchorStyles.Bottom;
     internal bool OpenCommands { get; private set; }
+    internal bool GuideRequested { get; private set; }
 
     internal SettingsDialog(Preferences options, WindowOptions view, string directory,
         Action<Preferences, WindowOptions> save, SettingsPage first = SettingsPage.General,
@@ -97,6 +98,15 @@ internal sealed partial class SettingsDialog : Form
             }
         }
 
+        var guide = ActionButton(this, "新手引导", Width96 - Gap - 104, 20, 104, () =>
+        {
+            bool changed = this.options != options || this.view != view ||
+                (home.SelectedIndex == 4 && customPath.Text.Trim().Trim('"') != originalHome);
+            if (changed && (MessageBox.Show(this, "保存当前更改并开始新手引导？", "新手引导",
+                MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK || !Commit())) return;
+            GuideRequested = true;
+            DialogResult = DialogResult.OK;
+        });
         var actions = new Panel { Bounds = new(Rail, Height96 - 64, Body, 64), BackColor = Color.White };
         footer = Caption(actions, "", Gap, 4, Body - 243, 56, color: Muted);
         footer.Anchor = Across;
@@ -118,7 +128,8 @@ internal sealed partial class SettingsDialog : Form
             navigation.SetBounds(P(10), P(76), rail - P(20), Math.Max(1, ClientSize.Height - P(92)));
             int itemHeight = Math.Clamp(navigation.Height / Sections.Length, P(33), P(43));
             if (navigation.ItemHeight != itemHeight) navigation.ItemHeight = itemHeight;
-            heading.SetBounds(rail + P(Gap), P(15), Math.Max(1, body - P(2 * Gap)), P(43));
+            guide.SetBounds(ClientSize.Width - P(Gap + 104), P(20), P(104), P(33));
+            heading.SetBounds(rail + P(Gap), P(15), Math.Max(1, body - P(2 * Gap + 116)), P(43));
             foreach (var page in pages)
                 page.SetBounds(rail, P(68), body, Math.Max(1, bottom - P(68)));
             actions.SetBounds(rail, bottom, body, P(64));

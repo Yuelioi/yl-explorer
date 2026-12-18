@@ -16,6 +16,8 @@ internal sealed class TabStrip : Panel
     private readonly Font closeSymbol = new("Segoe MDL2 Assets", 6.5f);
     private readonly Dictionary<StockIconId, Bitmap> icons = [];
     private readonly Button logo, add, more;
+    internal Control NewTabButton => add;
+    internal Control ToolsButton => logo;
     private readonly System.Windows.Forms.Timer hoverTimer = new() { Interval = 550 };
     private ContextMenuStrip? popup;
     private int active, firstVisible, hoverTab = -1, indicator = -1;

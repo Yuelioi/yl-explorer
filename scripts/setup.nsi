@@ -12,7 +12,7 @@ Name "${APP_NAME}"
 !include "WinVer.nsh"
 
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "0.7.0"
+  !define PRODUCT_VERSION "0.7.1"
 !endif
 !ifndef TEST_BUILD
   !define APP_KEY "Software\Yueli\YL-Explorer\Install"
@@ -42,11 +42,27 @@ SetCompressor /SOLID lzma
 !endif
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_TITLE "$(SetupDoneTitle)"
+!define MUI_FINISHPAGE_TEXT "$(SetupDoneText)"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\YL-Explorer.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "$(SetupRun)"
+!define MUI_FINISHPAGE_LINK "$(SetupGuide)"
+!define MUI_FINISHPAGE_LINK_LOCATION "https://github.com/Yuelioi/yl-explorer/blob/main/docs/usage.md"
+!define MUI_FINISHPAGE_LINK_COLOR "0067C0"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
+
+LangString SetupDoneTitle ${LANG_SIMPCHINESE} "YL-Explorer 安装完成"
+LangString SetupDoneTitle ${LANG_ENGLISH} "YL-Explorer is installed"
+LangString SetupDoneText ${LANG_SIMPCHINESE} "保留勾选，点击「完成」即可启动。$\r$\n下次可在开始菜单中搜索 YL-Explorer。"
+LangString SetupDoneText ${LANG_ENGLISH} "Keep the box checked and click Finish to launch the app. You can also find YL-Explorer in the Start menu."
+LangString SetupRun ${LANG_SIMPCHINESE} "启动 YL-Explorer 月离文件管理器"
+LangString SetupRun ${LANG_ENGLISH} "Launch YL-Explorer"
+LangString SetupGuide ${LANG_SIMPCHINESE} "查看使用指南（GitHub）"
+LangString SetupGuide ${LANG_ENGLISH} "View the user guide on GitHub (Chinese)"
 
 Function .onInit
   SetRegView 64

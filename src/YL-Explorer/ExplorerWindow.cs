@@ -298,6 +298,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
             layout.RowStyles[0].Height = showBookmarks ? ScalePx(BookmarkBar.LogicalHeight) : 0;
             layout.RowStyles[1].Height = ScalePx(ribbon.PreferredLogicalHeight);
             bookmarks.Visible = showBookmarks;
+            guide?.PositionAtTarget();
             SetPaneState(navigationToggle, treeVisible, Options.WithHint("导航窗格", "Alt+N"));
             SetPaneState(previewToggle, PreviewVisible, Options.WithHint("预览窗格", "Alt+P"));
         }
@@ -884,6 +885,11 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         bool inView = files != null && files.IsHandleCreated && (m.HWnd == files.Handle || IsChild(files.Handle, m.HWnd));
         // Native inline rename is a real edit control. Its editing shortcuts and Escape belong to it.
         if (inView && IsEditingName(m.HWnd)) return false;
+        if (guide != null && key == Keys.Escape && mods == Keys.None && !address.Focused && !find.ContainsFocus)
+        {
+            EndGuide();
+            return true;
+        }
         if (HandleShortcut(key | mods)) return true;
         // Ctrl+D must not become a Shell delete when its bookmark binding is removed.
         if (key == Keys.D && mods == Keys.Control && (inView || navigation.ContainsFocus)) return true;

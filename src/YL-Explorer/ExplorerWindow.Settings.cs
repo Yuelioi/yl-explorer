@@ -40,7 +40,9 @@ internal sealed partial class ExplorerWindow
     {
         using var dialog = new SettingsDialog(Options, ViewChoices, CommandsDirectory, SavePreferences, page);
         dialog.ShowDialog(this);
-        if (dialog.OpenCommands && !closing) OpenTab(CommandsDirectory, false);
+        if (closing) return;
+        if (dialog.OpenCommands) OpenTab(CommandsDirectory, false);
+        if (dialog.GuideRequested) StartGuide();
     }
 
     private void SetPreferences(Preferences value)

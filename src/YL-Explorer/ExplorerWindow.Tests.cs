@@ -275,12 +275,29 @@ internal sealed partial class ExplorerWindow
             session.Start([root], false);
             var one = session.Windows.Single();
             await ExpectPath(one.Active!, root);
+            if (one.guide is not { Step: 0 } tour)
+                throw new InvalidOperationException("A new workspace did not start the guide");
+            tour.Advance();
+            one.EndGuide();
+            if (!tour.IsDisposed) throw new InvalidOperationException("Skipping left the guide open");
+            one.StartGuide();
+            if (one.guide is not { Step: 0 } replay)
+                throw new InvalidOperationException("Replaying did not restart the guide");
+            var beforeGuide = one.ViewChoices;
+            replay.Advance();
+            replay.Advance();
+            if (replay.Step != 2 || !one.ClientRectangle.Contains(replay.Bounds))
+                throw new InvalidOperationException("Guide did not reach the settings step inside the frame");
+            replay.Advance();
+            if (one.guide != null || one.ViewChoices != beforeGuide || one.tabs.Count != 1)
+                throw new InvalidOperationException("Completing the guide changed the workspace");
             var live = one.OpenTab(sub, false)!;
             await ExpectPath(live, sub);
             live.Navigate(root, false);
             await ExpectPath(live, root);
             one.DetachTab(1);
             var two = session.Windows[1];
+            if (two.guide != null) throw new InvalidOperationException("A detached window repeated the guide");
             if (one.tabs.Count != 1 || two.Active != live || !live.HasNativeView() || live.FindForm() != two)
                 throw new InvalidOperationException("Detaching did not transfer the live shell view");
             two.History(ExplorerPane.Back);
@@ -308,6 +325,8 @@ internal sealed partial class ExplorerWindow
         using (var next = new ExplorerSession(stateFile, true))
         {
             next.Start([], false);
+            if (next.Windows.Any(w => w.guide != null))
+                throw new InvalidOperationException("Restoring a workspace repeated the guide");
             if (next.Windows.Count != 2 || !next.Windows.Any(w => w.showDetails && w.ribbon.Collapsed) ||
                 !next.Windows.All(w => w.tabs.Count == 2 && w.tabs.Count(t => t.Pane != null) == 1))
                 throw new InvalidOperationException("Restoring multiple windows lost tabs or per-window settings");

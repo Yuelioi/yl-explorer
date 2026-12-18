@@ -33,16 +33,26 @@ internal sealed class FolderSearchBox : Panel
         input.LostFocus += (_, _) => Invalidate();
         input.KeyDown += (_, e) =>
         {
-            if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Run(); }
+            if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Run(e.Control && shortcutsEnabled); }
             if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; Clear(); }
         };
-        tips.SetToolTip(input, "按文件名搜索，支持 * 和 ?。按 Ctrl+Enter 在新标签中搜索。");
+        ApplyShortcuts(true);
     }
 
-    private void Run()
+    private bool shortcutsEnabled;
+
+    internal void ApplyShortcuts(bool enabled)
+    {
+        shortcutsEnabled = enabled;
+        tips.SetToolTip(input, "按文件名搜索，支持 * 和 ?。" + (enabled ? "按 Ctrl+Enter 在新标签中搜索。" : ""));
+    }
+
+    private void Run() => Run(ModifierKeys.HasFlag(Keys.Control));
+
+    private void Run(bool newTab)
     {
         if (string.IsNullOrWhiteSpace(Query)) { Clear(); return; }
-        Requested?.Invoke(Query.Trim(), ModifierKeys.HasFlag(Keys.Control));
+        Requested?.Invoke(Query.Trim(), newTab);
     }
 
     private void Clear()

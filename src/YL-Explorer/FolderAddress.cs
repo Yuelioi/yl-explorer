@@ -150,6 +150,16 @@ internal sealed class FolderAddress : Panel
 
     private int Px(int value) => (int)Math.Round(value * DeviceDpi / 96d);
 
+    private bool shortcutsEnabled = true;
+
+    internal void ApplyShortcuts(bool enabled)
+    {
+        if (shortcutsEnabled == enabled) return;
+        shortcutsEnabled = enabled;
+        shown = null;
+        Render();
+    }
+
     private void Render()
     {
         if (rendering || !IsHandleCreated || IsDisposed || Disposing || trail.Width < 2 || trail.Height < 2) return;
@@ -195,7 +205,7 @@ internal sealed class FolderAddress : Panel
                 x += width;
                 return button;
             }
-            var startIcon = Add("", "编辑地址（Ctrl+L）", icon, (_, _) => Edit());
+            var startIcon = Add("", shortcutsEnabled ? "编辑地址（Ctrl+L）" : "编辑地址", icon, (_, _) => Edit());
             startIcon.Image = folder;
             if (first > 0)
                 Add("»", "显示上级文件夹", overflow, (b, _) => Parents(b, first));

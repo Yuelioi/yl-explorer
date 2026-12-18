@@ -6,10 +6,15 @@ internal sealed partial class SettingsDialog
 
     private void ShortcutsPage()
     {
-        Group("点击快捷键即可更改");
+        Toggle("启用应用快捷键", options.ShortcutsEnabled, enabled =>
+        {
+            options = options with { ShortcutsEnabled = enabled };
+            RefreshBindings();
+        }, "关闭后保留按键设置。Windows 原生操作和 Win+E 不受影响。");
+        Group("点击组合键可更改或停用单项");
         foreach (var pair in KeyMap.Commands.Chunk(2))
         {
-            var row = Row(60);
+            var row = Row(50);
             var tiles = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Dock = DockStyle.Fill };
             tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -17,19 +22,19 @@ internal sealed partial class SettingsDialog
             foreach (var (action, info) in pair)
             {
                 var tile = new Panel { Size = new(row.Width / 2, row.Height), Dock = DockStyle.Fill, Margin = Padding.Empty };
-                Caption(tile, info.Label, 14, 0, tile.Width - 164, 60).Anchor = Across;
-                var button = ActionButton(tile, "", tile.Width - 150, 13, 136, () => EditBinding(action));
+                Caption(tile, info.Label, 14, 0, tile.Width - 170, 50).Anchor = Across;
+                var button = ActionButton(tile, "", tile.Width - 147, 8, 132, () => EditBinding(action));
                 bindings.Add(action, button);
                 tiles.Controls.Add(tile);
             }
         }
-        var last = Row(55, 12);
-        ActionButton(last, "恢复默认快捷键", last.Width - 156, 11, 138, () =>
+        var last = Row(51, 8);
+        ActionButton(last, "恢复默认快捷键", last.Width - 156, 9, 138, () =>
         {
             options = options with { Shortcuts = [] };
             RefreshBindings();
         });
-        Caption(last, "Ctrl + 逗号 打开设置　　Alt+M 打开工具菜单", 16, 0, last.Width - 184, 55, color: Muted).Anchor = Across;
+        Caption(last, "恢复默认会重新绑定已停用的单项。", 16, 0, last.Width - 184, 51, color: Muted).Anchor = Across;
         RefreshBindings();
     }
 
@@ -37,10 +42,16 @@ internal sealed partial class SettingsDialog
     {
         foreach (var (action, button) in bindings)
         {
-            button.Text = options.Hint(action);
+            button.Enabled = options.ShortcutsEnabled;
+            button.BackColor = button.Enabled ? Color.White : Canvas;
+            button.Text = BindingLabel(action);
+            button.ForeColor = options.Binding(action) == Keys.None ? Muted : Ink;
             button.AccessibleName = KeyMap.Commands[action].Label + " " + button.Text;
         }
     }
+
+    private string BindingLabel(TabAction action) =>
+        options.Binding(action) == Keys.None ? "已停用" : KeyMap.Format(options.Binding(action));
 
     private void EditBinding(TabAction action)
     {
@@ -53,23 +64,38 @@ internal sealed partial class SettingsDialog
         dialog.SuspendLayout();
         dialog.AutoScaleDimensions = new SizeF(96, 96);
         dialog.AutoScaleMode = AutoScaleMode.Dpi;
-        Caption(dialog, "请为「" + KeyMap.Commands[action].Label + "」按下新的组合键", 22, 14, 420, 32, bold);
-        var sample = Caption(dialog, options.Hint(action), 22, 55, 416, 44, titleFont, Accent);
+        Caption(dialog, "更改「" + KeyMap.Commands[action].Label + "」的快捷键", 22, 14, 420, 32, bold);
+        var sample = Caption(dialog, BindingLabel(action), 22, 55, 416, 44, titleFont, Accent);
         sample.BackColor = Color.White;
         sample.TextAlign = ContentAlignment.MiddleCenter;
-        var message = Caption(dialog, "使用 Ctrl 或 Alt 搭配字母、Page Up 或 Page Down，可加 Shift。", 22, 100, 416, 50, color: Muted);
+        var message = Caption(dialog, "按下新组合键，或点「停用此项」取消绑定。\n可用 Ctrl 或 Alt 搭配字母、Page Up 或 Page Down。", 22, 100, 416, 50, color: Muted);
         var ok = ActionButton(dialog, "确定", 250, 162, 90, () => dialog.DialogResult = DialogResult.OK, true);
         var cancel = ActionButton(dialog, "取消", 348, 162, 90, () => dialog.DialogResult = DialogResult.Cancel);
         cancel.DialogResult = DialogResult.Cancel;
+        Keys pending = options.Binding(action);
+        var disable = ActionButton(dialog, "停用此项", 22, 162, 104, () =>
+        {
+            pending = Keys.None;
+            dialog.DialogResult = DialogResult.OK;
+        });
+        disable.Enabled = pending != Keys.None;
         dialog.AcceptButton = ok;
         dialog.CancelButton = cancel;
         dialog.ResumeLayout(true);
-        Keys pending = options.Binding(action);
         dialog.KeyDown += (_, e) =>
         {
             if (e.KeyCode is Keys.Enter or Keys.Escape or Keys.Tab or Keys.ControlKey or Keys.ShiftKey or Keys.Menu ||
                 e.KeyData == (Keys.Alt | Keys.F4)) return;
             e.SuppressKeyPress = true;
+            if (e.KeyData is Keys.Delete or Keys.Back)
+            {
+                pending = Keys.None;
+                sample.Text = "已停用";
+                message.Text = "按 Enter 确定，或按下新的组合键。";
+                message.ForeColor = Muted;
+                ok.Enabled = true;
+                return;
+            }
             var problem = KeyMap.Problem(e.KeyData, action, options);
             ok.Enabled = problem == null;
             message.Text = problem ?? "按 Enter 确定，或继续按键更改。";
@@ -77,7 +103,7 @@ internal sealed partial class SettingsDialog
             sample.Text = problem == null ? KeyMap.Format(e.KeyData) : "请重新按键";
             if (problem == null) pending = e.KeyData;
         };
-        if (dialog.ShowDialog(this) != DialogResult.OK || !ok.Enabled) return;
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
         var shortcuts = new Dictionary<TabAction, Keys>(options.Shortcuts);
         if (KeyMap.Commands[action].Default == pending) shortcuts.Remove(action);
         else shortcuts[action] = pending;

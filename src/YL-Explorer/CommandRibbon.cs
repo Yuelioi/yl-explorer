@@ -10,7 +10,7 @@ internal enum FileCommand
 
 internal sealed class CommandRibbon : Panel
 {
-    private record Item(FileCommand Command, string Label, string Icon, string Group, string? Hint = null, int Rows = 1);
+    private record Item(FileCommand Command, string Label, string Icon, string Group, string? Hint = null, int Rows = 1, string? AppKey = null);
     private readonly record struct Heading(string Text, int Left, int Right);
     private static readonly Color Blue = Color.FromArgb(0, 104, 183);
     private static readonly Color Ink = Color.FromArgb(35, 39, 45);
@@ -42,16 +42,16 @@ internal sealed class CommandRibbon : Panel
             new(FileCommand.Copy, "复制", "\uE8C8", "剪贴板", "复制（Ctrl+C）"),
             new(FileCommand.Paste, "粘贴", "\uE77F", "剪贴板", "粘贴到当前文件夹（Ctrl+V）"),
             new(FileCommand.Cut, "剪切", "\uE8C6", "剪贴板", "剪切（Ctrl+X）", Rows: 3),
-            new(FileCommand.CopyPaths, "复制路径", "\uE71B", "剪贴板", "复制所选项目的完整路径（Ctrl+Shift+C）"),
+            new(FileCommand.CopyPaths, "复制路径", "\uE71B", "剪贴板", "复制所选项目的完整路径", AppKey: "Ctrl+Shift+C"),
             new(FileCommand.PasteLink, "粘贴快捷方式", "\uE8A7", "剪贴板"),
             new(FileCommand.MoveTo, "移动到", "\uE8DE", "整理", "选择目标文件夹并移动所选项目"),
             new(FileCommand.CopyTo, "复制到", "\uE8B7", "整理", "选择目标文件夹并复制所选项目"),
             new(FileCommand.Delete, "删除", "\uE74D", "整理", "删除所选项目（Delete）"),
             new(FileCommand.Rename, "重命名", "\uE8AC", "整理", "重命名（F2）"),
-            new(FileCommand.NewFolder, "新建文件夹", "\uE8F4", "新建", "新建文件夹（Ctrl+Shift+N）"),
+            new(FileCommand.NewFolder, "新建文件夹", "\uE8F4", "新建", "新建文件夹", AppKey: "Ctrl+Shift+N"),
             new(FileCommand.NewText, "文本文档", "\uE7C3", "新建", "新建文本文档"),
             new(FileCommand.Open, "打开", "\uE838", "打开", "打开所选项目（Enter）", Rows: 3),
-            new(FileCommand.OpenTab, "新标签打开", "\uE78B", "打开", "在新标签打开选中的文件夹（Ctrl+Enter）"),
+            new(FileCommand.OpenTab, "新标签打开", "\uE78B", "打开", "在新标签打开选中的文件夹", AppKey: "Ctrl+Enter"),
             new(FileCommand.Locate, "所在位置", "\uE707", "打开", "打开所在文件夹并选中该项目"),
             new(FileCommand.Properties, "属性", "\uE946", "打开", "查看属性（Alt+Enter）"),
             new(FileCommand.SelectAll, "全选", "\uE8B3", "选择", "全选（Ctrl+A）", Rows: 3),
@@ -69,9 +69,9 @@ internal sealed class CommandRibbon : Panel
             new(FileCommand.Properties, "属性", "\uE946", "打开")
         ],
         [
-            new(FileCommand.ShowTree, "导航窗格", "\uE90C", "窗格", "显示或隐藏导航窗格（Alt+N）", Rows: 3),
-            new(FileCommand.ShowPreview, "预览窗格", "\uE90D", "窗格", "切换预览窗格（Alt+P）"),
-            new(FileCommand.ShowDetails, "详细信息窗格", "\uE946", "窗格", "切换详细信息窗格（Alt+Shift+P）"),
+            new(FileCommand.ShowTree, "导航窗格", "\uE90C", "窗格", "显示或隐藏导航窗格", AppKey: "Alt+N", Rows: 3),
+            new(FileCommand.ShowPreview, "预览窗格", "\uE90D", "窗格", "切换预览窗格", AppKey: "Alt+P"),
+            new(FileCommand.ShowDetails, "详细信息窗格", "\uE946", "窗格", "切换详细信息窗格", AppKey: "Alt+Shift+P"),
             new(FileCommand.ExtraLarge, "超大图标", "\uE91B", "布局", Rows: 3),
             new(FileCommand.Large, "大图标", "\uE8A9", "布局"),
             new(FileCommand.Medium, "中等图标", "\uE7C4", "布局"),
@@ -83,7 +83,7 @@ internal sealed class CommandRibbon : Panel
             new(FileCommand.Sort, "排序方式", "\uE8CB", "当前视图"),
             new(FileCommand.Group, "分组依据", "\uE81E", "当前视图"),
             new(FileCommand.Checks, "项目复选框", "\uE73A", "显示", Rows: 2),
-            new(FileCommand.Bookmarks, "书签栏", "\uE728", "显示", "切换书签栏（Ctrl+Shift+B）"),
+            new(FileCommand.Bookmarks, "书签栏", "\uE728", "显示", "切换书签栏", AppKey: "Ctrl+Shift+B"),
             new(FileCommand.Options, "选项", "\uE713", "显示", "打开 Windows 文件夹选项，可设置扩展名和隐藏项目")
         ]
     ];
@@ -127,7 +127,7 @@ internal sealed class CommandRibbon : Panel
     private Button Header(string text, string help)
     {
         var button = new Button { FlatStyle = FlatStyle.Flat, ForeColor = Ink, BackColor = Color.White,
-            Text = text, AccessibleName = help, Margin = Padding.Empty };
+            Text = text, AccessibleName = help, Tag = help, Margin = Padding.Empty };
         button.FlatAppearance.BorderSize = 0;
         button.FlatAppearance.MouseOverBackColor = Accent;
         tips.SetToolTip(button, help);
@@ -135,12 +135,36 @@ internal sealed class CommandRibbon : Panel
         return button;
     }
 
+    private bool shortcutsEnabled = true;
+
+    internal void ApplyShortcuts(bool enabled)
+    {
+        if (shortcutsEnabled == enabled) return;
+        shortcutsEnabled = enabled;
+        foreach (var tab in tabs)
+            tips.SetToolTip(tab, tab.AccessibleName = enabled ? (string)tab.Tag! : tab.Text);
+        UpdateCollapseHint();
+        foreach (var button in buttons) UpdateHint(button);
+    }
+
+    private void UpdateHint(ActionButton button)
+    {
+        var item = button.Item;
+        var suffix = shortcutsEnabled && item.AppKey != null ? $"（{item.AppKey}）" : "";
+        tips.SetToolTip(button, (item.Hint ?? item.Label) + suffix);
+    }
+
+    private void UpdateCollapseHint()
+    {
+        collapse.AccessibleName = (Collapsed ? "展开" : "折叠") + "功能区" + (shortcutsEnabled ? "（Ctrl+F1）" : "");
+        tips.SetToolTip(collapse, collapse.AccessibleName);
+    }
+
     internal void SetCollapsed(bool value)
     {
         Collapsed = value;
         collapse.Text = value ? "\uE96E" : "\uE96D";
-        collapse.AccessibleName = (value ? "展开" : "折叠") + "功能区（Ctrl+F1）";
-        tips.SetToolTip(collapse, collapse.AccessibleName);
+        UpdateCollapseHint();
         PerformLayout();
         Changed?.Invoke();
     }
@@ -168,7 +192,7 @@ internal sealed class CommandRibbon : Panel
                 if (item.Rows > 1) stackedUntil = buttons.Count + item.Rows;
                 var button = new ActionButton(item, iconFont, compactIcon, buttons.Count < stackedUntil);
                 button.Click += (_, _) => Invoked?.Invoke(item.Command, button);
-                tips.SetToolTip(button, item.Hint ?? item.Label);
+                UpdateHint(button);
                 buttons.Add(button);
                 Controls.Add(button);
             }

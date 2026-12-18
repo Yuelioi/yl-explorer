@@ -11,6 +11,7 @@ internal sealed partial class ExplorerWindow
 
     private bool RunBinding(Keys keys)
     {
+        if (!Options.ShortcutsEnabled || keys == Keys.None) return false;
         foreach (var action in KeyMap.Commands.Keys)
         {
             if (Options.Binding(action) != keys) continue;
@@ -33,7 +34,7 @@ internal sealed partial class ExplorerWindow
     }
 
     private ToolStripMenuItem SettingsItem() => new("设置…", null, (_, _) => ShowSettings())
-        { ShortcutKeyDisplayString = "Ctrl+," };
+        { ShortcutKeyDisplayString = Options.ShortcutsEnabled ? "Ctrl+," : "" };
 
     private void ShowSettings(SettingsPage page = SettingsPage.General)
     {
@@ -47,6 +48,17 @@ internal sealed partial class ExplorerWindow
         if (Options.ExpandComputer != value.ExpandComputer) navigation.ExpandComputer(value.ExpandComputer);
         Options = value;
         strip.Apply(value);
+        ribbon.ApplyShortcuts(value.ShortcutsEnabled);
+        crumbs.ApplyShortcuts(value.ShortcutsEnabled);
+        find.ApplyShortcuts(value.ShortcutsEnabled);
+        void Hint(Button button, string name, string keys) =>
+            tips.SetToolTip(button, button.AccessibleName = value.WithHint(name, keys));
+        Hint(back, "后退", "Alt+←");
+        Hint(forward, "前进", "Alt+→");
+        Hint(up, "上一级", "Alt+↑");
+        Hint(refresh, "刷新", "F5");
+        SetPaneState(navigationToggle, !left.Panel1Collapsed, value.WithHint("导航窗格", "Alt+N"));
+        SetPaneState(previewToggle, PreviewVisible, value.WithHint("预览窗格", "Alt+P"));
         BackColor = strip.BackColor;
         bool dark = value.Theme == BarTheme.Dark;
         minimize.ForeColor = maximize.ForeColor = closeWindow.ForeColor = dark ? Color.White : ForeColor;

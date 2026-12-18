@@ -208,9 +208,15 @@ internal sealed partial class ExplorerWindow
     private void ShowFileMenu(Control button)
     {
         var menu = CreateMenu();
-        menu.Items.Add(MenuItem("新建标签\t" + Options.Hint(TabAction.New), NewTab));
-        menu.Items.Add(MenuItem("新建窗口\t" + Options.Hint(TabAction.NewWindow), NewWindow));
-        menu.Items.Add(MenuItem("恢复关闭的标签\t" + Options.Hint(TabAction.Reopen), Reopen, closed.Count > 0));
+        void Add(string label, TabAction action, Action click, bool enabled = true)
+        {
+            var item = MenuItem(label, click, enabled);
+            item.ShortcutKeyDisplayString = Options.Hint(action);
+            menu.Items.Add(item);
+        }
+        Add("新建标签", TabAction.New, NewTab);
+        Add("新建窗口", TabAction.NewWindow, NewWindow);
+        Add("恢复关闭的标签", TabAction.Reopen, Reopen, closed.Count > 0);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(MenuItem("打开系统资源管理器", OpenSystemExplorer));
         menu.Items.Add(MenuItem("在此处打开 PowerShell", OpenTerminal, Current != null && Path.IsPathFullyQualified(Current.Location)));

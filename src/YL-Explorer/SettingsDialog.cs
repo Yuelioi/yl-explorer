@@ -167,7 +167,7 @@ internal sealed partial class SettingsDialog : Form
             SettingsPage.Extensions => "外部工具的更改立即生效。",
             SettingsPage.Appearance => "书签栏、功能区和右侧窗格仅调整当前窗口。",
             SettingsPage.Navigation => "导航窗格的显示状态仅对当前窗口生效。",
-            SettingsPage.Shortcuts => "这些快捷键仅在本应用内生效。",
+            SettingsPage.Shortcuts => "关闭后，点主窗口左上角的应用图标可进入设置。",
             _ => ""
         };
         if (index == (int)SettingsPage.Integration) RefreshIntegration();

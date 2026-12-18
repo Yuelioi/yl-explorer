@@ -28,7 +28,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
     private readonly BookmarkBar bookmarks;
     private readonly FolderSearchBox find = new();
     private readonly FolderAddress crumbs;
-    private readonly Button back, forward;
+    private readonly Button back, forward, up, refresh;
     private readonly TableLayoutPanel layout = new() { Dock = DockStyle.Fill, RowCount = 5, ColumnCount = 1 };
     private readonly Button navigationToggle, previewToggle;
     private bool showBookmarks = true, showPreview = true, showTree = true, showDetails, arranging, previewQueued;
@@ -92,8 +92,8 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
 
         back = NavigationAction("\uE72B", "后退（Alt+←）", () => History(ExplorerPane.Back));
         forward = NavigationAction("\uE72A", "前进（Alt+→）", () => History(ExplorerPane.Forward));
-        var up = NavigationAction("\uE74A", "上一级（Alt+↑）", () => History(ExplorerPane.ParentFolder));
-        var refresh = NavigationAction("\uE72C", "刷新（F5）", RefreshFolder);
+        up = NavigationAction("\uE74A", "上一级（Alt+↑）", () => History(ExplorerPane.ParentFolder));
+        refresh = NavigationAction("\uE72C", "刷新（F5）", RefreshFolder);
         star = NavigationAction("\uE734", "添加或移除书签（Ctrl+D）", ToggleFavorite);
         navigationToggle = NavigationAction("\uE90C", "显示或隐藏导航窗格（Alt+N）", ToggleTree, 10);
         previewToggle = NavigationAction("\uE90D", "显示或隐藏预览窗格（Alt+P）", TogglePreview, 10);
@@ -132,7 +132,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
             if (e.KeyCode == Keys.Enter)
             {
                 e.SuppressKeyPress = true;
-                NavigateAddress(e.Control);
+                NavigateAddress(e.Control && Options.ShortcutsEnabled);
             }
             else if (e.KeyCode == Keys.Escape)
             {
@@ -298,8 +298,8 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
             layout.RowStyles[0].Height = showBookmarks ? ScalePx(BookmarkBar.LogicalHeight) : 0;
             layout.RowStyles[1].Height = ScalePx(ribbon.PreferredLogicalHeight);
             bookmarks.Visible = showBookmarks;
-            SetPaneState(navigationToggle, treeVisible, "导航窗格（Alt+N）");
-            SetPaneState(previewToggle, PreviewVisible, "预览窗格（Alt+P）");
+            SetPaneState(navigationToggle, treeVisible, Options.WithHint("导航窗格", "Alt+N"));
+            SetPaneState(previewToggle, PreviewVisible, Options.WithHint("预览窗格", "Alt+P"));
         }
         finally { arranging = false; }
     }
@@ -575,10 +575,10 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
 
     private void SyncStar()
     {
-        bool starred = Current is not null && favorites.Any(f => Same(f.Path, Current.Location));
+        bool starred = Current is not null && bookmarks.Tree.Find(Current.Location) != null;
         star.Text = starred ? "\uE735" : "\uE734";
         string action = starred ? "移除当前书签" : "添加当前文件夹到书签";
-        tips.SetToolTip(star, star.AccessibleName = $"{action}（{Options.Hint(TabAction.SaveBookmark)}）");
+        tips.SetToolTip(star, star.AccessibleName = Options.WithHint(action, TabAction.SaveBookmark));
         star.ForeColor = starred ? Color.FromArgb(209, 135, 0) : NavigationButton.Ink;
     }
 
@@ -604,16 +604,12 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
     private void ToggleFavorite()
     {
         if (Current is not { } tab || !Workspace.ValidLocation(tab.Location)) return;
-        int index = favorites.FindIndex(f => Same(f.Path, tab.Location));
-        if (index >= 0) { favorites.RemoveAt(index); status.Text = "已移除书签"; }
+        if (bookmarks.Tree.Find(tab.Location) is { } existing) bookmarks.Remove(existing);
         else
         {
-            if (favorites.Count >= Workspace.MaxFavorites) { status.Text = "书签已满，请先移除一个。"; return; }
             string name = Favorite.Shorten(tab.SearchQuery == null ? tab.Name : InitialName(tab.Location));
-            favorites.Add(new Favorite(tab.Location, name)); status.Text = "已添加书签";
+            bookmarks.AddTab(new Favorite(tab.Location, name), bookmarks.Tree.Root);
         }
-        bookmarks.RefreshItems();
-        BookmarksChanged();
     }
 
     private ToolStripMenuItem MenuItem(string label, Action action, bool enabled = true)
@@ -631,8 +627,10 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
 
     private void ShowFavorites()
     {
-        using var dialog = new BookmarkManager(favorites, bookmarks);
-        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.Picked is { } picked) GoTo(picked.Path, dialog.NewTab);
+        using var dialog = new BookmarkManager(bookmarks);
+        if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Picked is not { } picked) return;
+        if (picked.IsGroup) OpenBookmarkGroup(picked.Locations());
+        else GoTo(picked.Path, dialog.NewTab);
     }
 
     private void OpenBookmarkGroup(string[] paths)
@@ -666,6 +664,9 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
             }
             menu.Items.Add(move);
         }
+        if (Workspace.ValidLocation(tab.Location))
+            menu.Items.Add(bookmarks.SaveTabMenu(new Favorite(tab.Location,
+                Favorite.Shorten(tab.SearchQuery == null ? tab.Name : InitialName(tab.Location)))));
         menu.Items.Add(MenuItem("复制路径", () => Copy(tab.Location)));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(MenuItem("关闭标签", () => CloseTabAt(index), !tab.Pinned));
@@ -682,18 +683,18 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         menu.Items.Add(new ToolStripSeparator());
         var bar = MenuItem("书签栏", ToggleBookmarks);
         bar.Checked = showBookmarks;
-        bar.ShortcutKeyDisplayString = "Ctrl+Shift+B";
+        if (Options.ShortcutsEnabled) bar.ShortcutKeyDisplayString = "Ctrl+Shift+B";
         menu.Items.Add(bar);
         var saved = new ToolStripMenuItem("书签");
         bookmarks.FillBookmarks(saved, menu, Current?.Location, ToggleFavorite);
         menu.Items.Add(saved);
         var tree = MenuItem("导航窗格", ToggleTree);
         tree.Checked = !left.Panel1Collapsed;
-        tree.ShortcutKeyDisplayString = "Alt+N";
+        if (Options.ShortcutsEnabled) tree.ShortcutKeyDisplayString = "Alt+N";
         menu.Items.Add(tree);
         var pane = MenuItem("预览窗格", TogglePreview);
         pane.Checked = PreviewVisible;
-        pane.ShortcutKeyDisplayString = "Alt+P";
+        if (Options.ShortcutsEnabled) pane.ShortcutKeyDisplayString = "Alt+P";
         menu.Items.Add(pane);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(MenuItem("打开系统资源管理器", OpenSystemExplorer));
@@ -883,13 +884,24 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         bool inView = files != null && files.IsHandleCreated && (m.HWnd == files.Handle || IsChild(files.Handle, m.HWnd));
         // Native inline rename is a real edit control. Its editing shortcuts and Escape belong to it.
         if (inView && IsEditingName(m.HWnd)) return false;
+        if (HandleShortcut(key | mods)) return true;
+        // Ctrl+D must not become a Shell delete when its bookmark binding is removed.
+        if (key == Keys.D && mods == Keys.Control && (inView || navigation.ContainsFocus)) return true;
+        return inView && files!.TranslateKey(m);
+    }
+
+    private bool HandleShortcut(Keys chord)
+    {
+        if (!Options.ShortcutsEnabled) return false;
+        var key = chord & Keys.KeyCode;
+        var mods = chord & Keys.Modifiers;
         if ((mods is Keys.Alt or Keys.Control) && key >= Keys.D1 && key <= Keys.D9)
         {
             int index = key == Keys.D9 ? tabs.Count - 1 : (int)key - (int)Keys.D1;
             Select(index); return true;
         }
-        if (RunBinding(key | mods)) return true;
-        switch (key | mods)
+        if (RunBinding(chord)) return true;
+        switch (chord)
         {
             case Keys.Control | Keys.Oemcomma: ShowSettings(); return true;
             case Keys.Control | Keys.Shift | Keys.B: ToggleBookmarks(); return true;
@@ -913,8 +925,8 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
             case Keys.F5: case Keys.Control | Keys.R: RefreshFolder(); return true;
             case Keys.Escape when Active?.Results != null && !address.Focused && !find.ContainsFocus:
                 ClearSearch(); return true;
-            case Keys.Control | Keys.Tab:
-            case Keys.Control | Keys.Shift | Keys.Tab:
+            case Keys.Control | Keys.Tab when Options.Enabled(TabAction.Next):
+            case Keys.Control | Keys.Shift | Keys.Tab when Options.Enabled(TabAction.Previous):
                 if (tabs.Count > 1)
                 {
                     int step = (mods & Keys.Shift) != 0 ? -1 : 1;
@@ -924,7 +936,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
             case Keys.Alt | Keys.Left: History(ExplorerPane.Back); return true;
             case Keys.Alt | Keys.Right: History(ExplorerPane.Forward); return true;
             case Keys.Alt | Keys.Up: History(ExplorerPane.ParentFolder); return true;
-            default: return inView && files!.TranslateKey(m);
+            default: return false;
         }
     }
 

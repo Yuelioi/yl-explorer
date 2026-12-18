@@ -48,7 +48,8 @@ internal sealed class TabStrip : Panel
             button.ForeColor = Dark ? Color.White : Ink;
             button.FlatAppearance.MouseOverBackColor = Dark ? ActiveTab : Hover;
         }
-        tips.SetToolTip(add, add.AccessibleName = $"新建标签（{options.Hint(TabAction.New)}）");
+        tips.SetToolTip(add, add.AccessibleName = options.WithHint("新建标签", TabAction.New));
+        tips.SetToolTip(logo, logo.AccessibleName = options.WithHint("YL-Explorer · 工具与设置", "Alt+M"));
         Arrange();
     }
 
@@ -296,6 +297,16 @@ internal sealed class TabStrip : Panel
         return button;
     }
 
+    internal static Favorite? DraggedBookmark(IDataObject? data)
+    {
+        if (dragSource is not { } source || data?.GetDataPresent(TabFormat) != true ||
+            (uint)source.dragIndex >= source.entries.Count) return null;
+        var tab = source.entries[source.dragIndex];
+        if (!Workspace.ValidLocation(tab.Path)) return null;
+        string name = tab.Search ? Path.GetFileName(Path.TrimEndingDirectorySeparator(tab.Path)) : tab.Name;
+        return new Favorite(tab.Path, Favorite.Shorten(string.IsNullOrWhiteSpace(name) ? tab.Path : name));
+    }
+
     private void StartDrag(int index)
     {
         dragSource = this;
@@ -303,7 +314,7 @@ internal sealed class TabStrip : Panel
         cancelled = false;
         try
         {
-            var effect = DoDragDrop(new DataObject(TabFormat, "move"), DragDropEffects.Move);
+            var effect = DoDragDrop(new DataObject(TabFormat, "move"), DragDropEffects.Move | DragDropEffects.Link);
             var end = Cursor.Position;
             if (effect == DragDropEffects.None && !cancelled && entries.Count > 1 && !IsDisposed &&
                 !Rectangle.Inflate(RectangleToScreen(ClientRectangle), 0, Px(20)).Contains(end))
@@ -446,7 +457,7 @@ internal sealed class TabStrip : Panel
             var item = new ToolStripMenuItem(title.Replace("&", "&&"))
             {
                 Checked = i == active, ToolTipText = tab.Hint,
-                ShortcutKeyDisplayString = i < 8 ? $"Ctrl+{i + 1}" : i == entries.Count - 1 ? "Ctrl+9" : ""
+                ShortcutKeyDisplayString = !options.ShortcutsEnabled ? "" : i < 8 ? $"Ctrl+{i + 1}" : i == entries.Count - 1 ? "Ctrl+9" : ""
             };
             item.Click += (_, _) => SelectTab?.Invoke(index);
             menu.Items.Add(item);

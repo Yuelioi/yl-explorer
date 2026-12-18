@@ -383,6 +383,35 @@ internal sealed partial class ExplorerWindow
                     first.selected != 1 || first.tabs.Count != 3 || first.tabs[2] != right)
                     throw new InvalidOperationException("New key binding or adjacent insertion failed");
                 await ExpectPath(first.Active!, location);
+                var limited = custom with
+                {
+                    Shortcuts = new(custom.Shortcuts)
+                    {
+                        [TabAction.Close] = Keys.None, [TabAction.Next] = Keys.None, [TabAction.SaveBookmark] = Keys.None
+                    }
+                };
+                if (!KeyMap.Valid(limited) || KeyMap.Problem(Keys.Control | Keys.W, TabAction.New, limited) != null)
+                    throw new InvalidOperationException("Disabled bindings still reserve their previous keys");
+                first.SavePreferences(limited, first.ViewChoices);
+                if (first.HandleShortcut(Keys.Control | Keys.W) || first.HandleShortcut(Keys.Control | Keys.Tab) ||
+                    first.HandleShortcut(Keys.Control | Keys.D) || second.Options.Hint(TabAction.Close) != "" ||
+                    !second.Options.Enabled(TabAction.New))
+                    throw new InvalidOperationException("Individual shortcut opt-out was ignored");
+                first.SavePreferences(limited with { ShortcutsEnabled = false }, first.ViewChoices);
+                if (second.HandleShortcut(Keys.Control | Keys.J) || first.HandleShortcut(Keys.Control | Keys.D1) ||
+                    first.HandleShortcut(Keys.Alt | Keys.P) || first.HandleShortcut(Keys.Control | Keys.Shift | Keys.B) ||
+                    first.selected != 1 || first.tabs.Count != 3 || second.Options.Hint(TabAction.New) != "")
+                    throw new InvalidOperationException("Application shortcuts were still enabled");
+                var (saved, recovered) = Workspace.Read(path);
+                if (recovered || saved.Options is not { ShortcutsEnabled: false } disabled ||
+                    disabled.Binding(TabAction.New) != (Keys.Control | Keys.J) || disabled.Binding(TabAction.Close) != Keys.None)
+                    throw new InvalidOperationException("Saving shortcuts lost custom bindings or disabled state");
+                first.SavePreferences(disabled with { ShortcutsEnabled = true }, first.ViewChoices);
+                if (first.HandleShortcut(Keys.Control | Keys.W) || !first.Options.Enabled(TabAction.New))
+                    throw new InvalidOperationException("Re-enabling shortcuts reset individual settings");
+                first.SavePreferences(custom, first.ViewChoices);
+                if (!first.HandleShortcut(Keys.Control | Keys.Tab) || first.selected != 2)
+                    throw new InvalidOperationException("Restoring tab switching failed");
                 first.CloseRange(0, false);
                 first.CloseTab();
                 if (first.IsDisposed || first.tabs.Count != 1) throw new InvalidOperationException("Last tab closed the window");

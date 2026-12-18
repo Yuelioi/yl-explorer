@@ -2,15 +2,18 @@ using System.Globalization;
 
 namespace YLExplorer;
 
-internal sealed class BookmarkBar : ToolStrip
+internal sealed partial class BookmarkBar : ToolStrip
 {
     internal const int LogicalHeight = 25;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal Preferences Options { get; set; } = Preferences.Default;
-    private readonly List<Favorite> favorites;
-    private Bitmap folder;
+    internal BookmarkTree Tree { get; }
+    private Favorite Root => Tree.Root;
+    private Favorite? pressed, highlighted;
+    private static Favorite? dragging;
+    private Bitmap folder, groupIcon;
     private ContextMenuStrip? popup;
-    private int pressed = -1, dragging = -1, marker = -1;
+    private int marker = -1;
     private Point pressPoint;
     private const string DragFormat = "YL-Explorer.Bookmark";
 
@@ -22,20 +25,48 @@ internal sealed class BookmarkBar : ToolStrip
 
     public BookmarkBar(List<Favorite> favorites)
     {
-        this.favorites = favorites;
+        Tree = new BookmarkTree(favorites);
         Dock = DockStyle.Fill;
         AutoSize = false;
         Height = LogicalHeight;
         Margin = Padding.Empty;
         Padding = new Padding(5, 0, 4, 0);
         GripStyle = ToolStripGripStyle.Hidden;
-        RenderMode = ToolStripRenderMode.System;
+        Renderer = new BookmarkRenderer();
         BackColor = Color.White;
         ForeColor = Color.FromArgb(29, 34, 40);
         AccessibleName = "书签栏";
         AllowDrop = true;
         folder = NavigationButton.FolderImage(ImageScalingSize.Width);
+        groupIcon = GroupImage(ImageScalingSize.Width);
         RefreshItems();
+    }
+
+    private static Bitmap GroupImage(int side)
+    {
+        using var icon = SystemIcons.GetStockIcon(StockIconId.Stack, side);
+        return icon.ToBitmap();
+    }
+
+    private sealed class BookmarkRenderer : ToolStripSystemRenderer
+    {
+        protected override void OnRenderButtonBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (SystemInformation.HighContrast || e.ToolStrip is not BookmarkBar bar ||
+                e.Item is not ToolStripButton button || button.Tag is not Favorite)
+            {
+                base.OnRenderButtonBackground(e);
+                return;
+            }
+            bool active = button.Pressed || button.Checked;
+            if (!active && !button.Selected) return;
+            using var brush = new SolidBrush(active ? Color.FromArgb(215, 233, 253) : NavigationButton.Hover);
+            int radius = bar.LogicalToDeviceUnits(4);
+            var state = e.Graphics.Save();
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            e.Graphics.FillRoundedRectangle(brush, new Rectangle(Point.Empty, button.Size), new Size(radius, radius));
+            e.Graphics.Restore(state);
+        }
     }
 
     internal void ApplyDisplayMetrics(Font font, int side)
@@ -45,20 +76,15 @@ internal sealed class BookmarkBar : ToolStrip
         popup?.Dispose();
         popup = null;
         using var previous = folder;
+        using var previousGroup = groupIcon;
         ImageScalingSize = new Size(side, side);
         folder = NavigationButton.FolderImage(side);
+        groupIcon = GroupImage(side);
         RefreshItems();
     }
 
-    // Each top-level position is either a single bookmark or a named group.
-    private List<List<Favorite>> Sections() => favorites
-        .GroupBy(f => f.Group is null ? "P" + f.Path : "G" + f.Group, StringComparer.OrdinalIgnoreCase)
-        .Select(g => g.ToList()).ToList();
-
-    private void Commit(List<List<Favorite>> sections)
+    internal void Commit()
     {
-        favorites.Clear();
-        favorites.AddRange(sections.SelectMany(s => s));
         RefreshItems();
         Changed?.Invoke();
     }
@@ -69,36 +95,44 @@ internal sealed class BookmarkBar : ToolStrip
         try
         {
             for (int i = Items.Count - 1; i >= 0; i--) Items[i].Dispose();
-            if (favorites.Count == 0)
-                Items.Add(new ToolStripLabel($"拖入文件夹或按 {Options.Hint(TabAction.SaveBookmark)} 添加书签")
+            if (Root.Children!.Count == 0)
+                Items.Add(new ToolStripLabel(Options.Enabled(TabAction.SaveBookmark)
+                    ? $"拖入标签页或文件夹，按 {Options.Hint(TabAction.SaveBookmark)} 添加书签，右键新建分组"
+                    : "拖入标签页或文件夹添加书签，右键新建分组")
                 {
                     Margin = new Padding(6, 0, 0, 0), ForeColor = Color.FromArgb(71, 91, 116)
                 });
-            foreach (var section in Sections())
+            foreach (var entry in Root.Children)
             {
-                var first = section[0];
-                string label = first.Group ?? first.Name;
-                var button = new ToolStripButton(ShortLabel(label) + (first.Group is null ? "" : " ▾"), folder)
+                var button = new ToolStripButton(ShortLabel(entry.Name), entry.IsGroup ? groupIcon : folder)
                 {
-                    AccessibleName = first.Group is null ? label : "分组 " + label,
-                    ToolTipText = first.Group is null ? Tooltip(first) : $"{label}（{section.Count} 个书签）",
-                    Margin = new Padding(1, 2, 1, 2), Padding = new Padding(3, 0, 3, 0)
+                    AccessibleRole = entry.IsGroup ? AccessibleRole.ButtonDropDown : AccessibleRole.PushButton,
+                    Tag = entry, AccessibleName = entry.IsGroup ? "分组 " + entry.Name : entry.Name,
+                    ToolTipText = Tooltip(entry), Margin = new Padding(1, 2, 1, 2), Padding = new Padding(3, 0, 3, 0)
                 };
                 button.Click += (_, _) =>
                 {
-                    if (dragging >= 0) return;
-                    if (first.Group is null) Open(first);
+                    if (dragging != null) return;
+                    if (!entry.IsGroup) Open(entry);
                     else
                     {
                         var parent = button.GetCurrentParent()!;
                         Point point = parent.PointToScreen(new Point(button.Bounds.Left, button.Bounds.Bottom));
-                        BeginInvoke(() => OpenGroup(section, point));
+                        BeginInvoke(() =>
+                        {
+                            if (button.IsDisposed || Tree.Parent(entry) == null) return;
+                            var menu = CreatePopup();
+                            AddGroup(menu.Items, entry, menu);
+                            button.Checked = true;
+                            menu.Closed += (_, _) => { if (!button.IsDisposed) button.Checked = false; };
+                            menu.Show(point);
+                        });
                     }
                 };
                 button.MouseUp += (_, e) =>
                 {
-                    if (e.Button == MouseButtons.Right) ShowActions(first, member: false);
-                    if (e.Button == MouseButtons.Middle && first.Group is null) Open(first, true);
+                    if (e.Button == MouseButtons.Right) ShowActions(entry);
+                    if (e.Button == MouseButtons.Middle) Open(entry, true);
                 };
                 Items.Add(button);
             }
@@ -112,10 +146,14 @@ internal sealed class BookmarkBar : ToolStrip
         return (text.LengthInTextElements > 18 ? text.SubstringByTextElements(0, 17) + "…" : name).Replace("&", "&&");
     }
 
-    private static string Tooltip(Favorite entry) => entry.Name + Environment.NewLine + entry.Path;
+    private static string Tooltip(Favorite entry) => entry.IsGroup ?
+        $"{entry.Name}（{entry.Locations().Length} 个书签）\n单击展开，或拖入标签页、书签或文件夹" : entry.Name + Environment.NewLine + entry.Path;
 
-    private void Open(Favorite f, bool newTab = false) =>
-        OpenRequested?.Invoke(f.Path, newTab || (ModifierKeys & Keys.Control) != 0);
+    private void Open(Favorite entry, bool newTab = false)
+    {
+        if (entry.IsGroup) OpenGroupRequested?.Invoke(entry.Locations());
+        else OpenRequested?.Invoke(entry.Path, newTab || (ModifierKeys & Keys.Control) != 0);
+    }
 
     private ContextMenuStrip CreatePopup()
     {
@@ -124,183 +162,199 @@ internal sealed class BookmarkBar : ToolStrip
         return popup;
     }
 
-    private void OpenGroup(List<Favorite> section, Point point)
-    {
-        var menu = CreatePopup();
-        AddGroup(menu.Items, section, menu);
-        menu.Show(point);
-    }
-
     internal void FillBookmarks(ToolStripMenuItem parent, ContextMenuStrip menu, string? path, Action toggle)
     {
         var items = parent.DropDownItems;
-        var saved = favorites.Any(f => Same(path, f.Path));
-        items.Add(new ToolStripMenuItem(saved ? "移除当前书签" : "添加当前文件夹", null, (_, _) => toggle())
+        items.Add(new ToolStripMenuItem(Tree.Find(path) != null ? "移除当前书签" : "添加当前文件夹", null, (_, _) => toggle())
         {
             Enabled = Workspace.ValidLocation(path), ShortcutKeyDisplayString = Options.Hint(TabAction.SaveBookmark)
         });
+        AddBarCommands(items);
+        if (Root.Children!.Count > 0) items.Add(new ToolStripSeparator());
+        foreach (var node in Root.Children) items.Add(BookmarkItem(node, menu));
+    }
+
+    private void AddBarCommands(ToolStripItemCollection items)
+    {
+        items.Add("新建分组…", null, (_, _) => CreateGroup(Root));
         items.Add(new ToolStripMenuItem("管理书签…", null, (_, _) => ManageRequested?.Invoke())
         {
             ShortcutKeyDisplayString = Options.Hint(TabAction.ManageBookmarks)
         });
-        if (favorites.Count > 0) items.Add(new ToolStripSeparator());
-        foreach (var section in Sections())
-        {
-            var first = section[0];
-            if (first.Group == null) items.Add(BookmarkItem(first, menu, false));
-            else
-            {
-                var group = new ToolStripMenuItem(ShortLabel(first.Group), folder)
-                {
-                    AccessibleName = "分组 " + first.Group, ToolTipText = $"{first.Group}（{section.Count} 个书签）"
-                };
-                AddGroup(group.DropDownItems, section, menu);
-                items.Add(group);
-            }
-        }
     }
 
-    private void AddGroup(ToolStripItemCollection items, List<Favorite> section, ContextMenuStrip menu)
+    private void AddGroup(ToolStripItemCollection items, Favorite group, ContextMenuStrip menu)
     {
-        foreach (var entry in section) items.Add(BookmarkItem(entry, menu, true));
+        foreach (var entry in group.Children!) items.Add(BookmarkItem(entry, menu));
+        if (group.Children.Count == 0) items.Add(new ToolStripMenuItem("空分组，可拖入书签") { Enabled = false });
         items.Add(new ToolStripSeparator());
-        items.Add("在标签页中全部打开", null, (_, _) => OpenGroupRequested?.Invoke(section.Select(f => f.Path).ToArray()));
+        items.Add("新建子分组…", null, (_, _) => CreateGroup(group));
+        items.Add("在标签页中全部打开", null, (_, _) => Open(group)).Enabled = group.Locations().Length != 0;
     }
 
-    private ToolStripMenuItem BookmarkItem(Favorite entry, ContextMenuStrip menu, bool member)
+    private ToolStripMenuItem BookmarkItem(Favorite entry, ContextMenuStrip menu)
     {
-        var item = new ToolStripMenuItem(ShortLabel(entry.Name), folder)
+        var item = new ToolStripMenuItem(ShortLabel(entry.Name), entry.IsGroup ? groupIcon : folder)
         {
             AccessibleName = entry.Name, ToolTipText = Tooltip(entry)
         };
+        if (entry.IsGroup) AddGroup(item.DropDownItems, entry, menu);
         bool left = true;
         item.MouseDown += (_, e) => left = e.Button == MouseButtons.Left;
-        item.Click += (_, _) => { if (left) Open(entry); };
+        item.Click += (_, _) => { if (left && !entry.IsGroup) Open(entry); };
         item.MouseUp += (_, e) =>
         {
-            if (e.Button == MouseButtons.Right) ShowActions(entry, member);
+            if (e.Button == MouseButtons.Right) { menu.Close(); ShowActions(entry); }
             if (e.Button == MouseButtons.Middle) { menu.Close(); Open(entry, true); }
         };
         return item;
     }
 
-    private void ShowActions(Favorite entry, bool member)
+    internal ToolStripMenuItem MoveMenu(Favorite entry)
+    {
+        var menu = new ToolStripMenuItem("移动到");
+        FillMoveTargets(menu.DropDownItems, entry);
+        return menu;
+    }
+
+    internal void FillMoveTargets(ToolStripItemCollection items, Favorite entry)
+    {
+        var parent = Tree.Parent(entry);
+        foreach (var (target, label) in Tree.Destinations())
+        {
+            if (entry.IsGroup && entry.Walk().Contains(target)) continue;
+            var reason = Tree.CheckDestination(entry, target);
+            items.Add(new ToolStripMenuItem(label.Replace("&", "&&"), null, (_, _) => MoveBookmark(entry, target))
+            { Enabled = reason == null && parent != target, Checked = parent == target, ToolTipText = reason ?? "" });
+        }
+    }
+
+    internal ToolStripMenuItem SaveTabMenu(Favorite tab)
+    {
+        var existing = Tree.Find(tab.Path);
+        var menu = new ToolStripMenuItem(existing == null ? "添加书签到" : "移动书签到");
+        if (existing != null) FillMoveTargets(menu.DropDownItems, existing);
+        else
+            foreach (var (target, label) in Tree.Destinations())
+                menu.DropDownItems.Add(label.Replace("&", "&&"), null, (_, _) => AddTab(tab, target));
+        return menu;
+    }
+
+    private void ShowActions(Favorite entry)
     {
         Point point = Cursor.Position;
         popup?.Close();
         BeginInvoke(() =>
         {
-            var sections = Sections();
-            int index = sections.FindIndex(s => s.Contains(entry));
-            if (index < 0) return;
+            if (Tree.Parent(entry) is not { } parent) return;
             var menu = CreatePopup();
-            void Add(string caption, Action run, bool enabled = true)
-            {
-                var action = new ToolStripMenuItem(caption) { Enabled = enabled };
-                action.Click += (_, _) => run();
-                menu.Items.Add(action);
-            }
+            void Add(string caption, Action run, bool enabled = true) =>
+                menu.Items.Add(caption, null, (_, _) => run()).Enabled = enabled;
 
-            bool group = !member && entry.Group is not null;
-            if (!group)
+            if (entry.IsGroup)
             {
-                Add("在新标签页打开", () => Open(entry, true));
-                Add("编辑书签…", () => Edit(entry, false));
+                Add("在标签页中全部打开", () => Open(entry), entry.Locations().Length != 0);
+                Add("新建子分组…", () => CreateGroup(entry));
+                Add("重命名分组…", () => Edit(entry));
             }
             else
             {
-                Add("在标签页中全部打开", () => OpenGroupRequested?.Invoke(sections[index].Select(f => f.Path).ToArray()));
-                Add("重命名分组…", () => Edit(entry, true));
+                Add("在新标签页打开", () => Open(entry, true));
+                Add("编辑书签…", () => Edit(entry));
             }
+            menu.Items.Add(MoveMenu(entry));
             menu.Items.Add(new ToolStripSeparator());
-            var section = sections[index];
-            int from = member ? section.IndexOf(entry) : index;
-            int count = member ? section.Count : sections.Count;
-            void Move(int to)
-            {
-                if (member) (section[from], section[to]) = (section[to], section[from]);
-                else MoveSection(sections, from, to);
-                Commit(sections);
-            }
-            Add(member ? "上移" : "向左移动", () => Move(from - 1), from > 0);
-            Add(member ? "下移" : "向右移动", () => Move(from + 1), from + 1 < count);
+            int index = parent.Children!.IndexOf(entry);
+            Add(parent == Root ? "向左移动" : "上移", () => MoveBookmark(entry, parent, index - 1), index > 0);
+            Add(parent == Root ? "向右移动" : "下移", () => MoveBookmark(entry, parent, index + 2), index + 1 < parent.Children.Count);
             menu.Items.Add(new ToolStripSeparator());
-            if (group) Add("取消分组，保留书签", () => RenameGroup(entry.Group!, null));
+            if (entry.IsGroup) Add(GroupRemoval(entry), () => Dissolve(entry, FindForm()));
             else Add("移除书签", () => Remove(entry));
-            Add("管理书签…", () => ManageRequested?.Invoke());
+            AddBarCommands(menu.Items);
             menu.Show(point);
         });
     }
 
-    internal void Edit(Favorite entry, bool group, IWin32Window? owner = null)
+    internal static string GroupRemoval(Favorite entry) =>
+        entry.Children!.Count == 0 ? "删除空分组" : "取消分组，保留内容";
+
+    internal void Dissolve(Favorite group, IWin32Window? owner)
     {
-        var names = favorites.Select(f => f.Group).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
-        using var dialog = new BookmarkEditor(entry, group, names, favorites.Where(f => f != entry).Select(f => f.Path));
+        if (Tree.Dissolve(group)) Commit();
+        else MessageBox.Show(owner, "上一级已有同名分组，请先重命名子分组。", "取消分组",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    internal void MoveBookmark(Favorite entry, Favorite parent, int? slot = null)
+    {
+        if (Tree.Move(entry, parent, slot)) Commit();
+    }
+
+    internal Favorite? CreateGroup(Favorite parent, IWin32Window? owner = null)
+    {
+        using var dialog = new BookmarkEditor(Tree, parent, null);
+        if (dialog.ShowDialog(owner ?? FindForm()) != DialogResult.OK) return null;
+        var group = new Favorite("", dialog.LabelText, []);
+        parent.Children!.Add(group);
+        Commit();
+        return group;
+    }
+
+    internal void Edit(Favorite entry, IWin32Window? owner = null)
+    {
+        if (Tree.Parent(entry) is not { } parent) return;
+        using var dialog = new BookmarkEditor(Tree, parent, entry);
         if (dialog.ShowDialog(owner ?? FindForm()) != DialogResult.OK) return;
-        if (group) RenameGroup(entry.Group!, dialog.LabelText);
-        else UpdateBookmark(entry, dialog.LabelText, dialog.GroupName, dialog.Folder);
-    }
-
-    private void UpdateBookmark(Favorite entry, string name, string? group, string? folderPath = null)
-    {
-        var sections = Sections();
-        int source = sections.FindIndex(s => s.Contains(entry));
-        if (source < 0) return;
-        var current = sections[source];
-        var target = group is null ? null : sections.Find(s => Same(group, s[0].Group));
-        var updated = entry with { Name = name, Group = target?[0].Group ?? group, Path = folderPath ?? entry.Path };
-        if (target == current || (entry.Group is null && group is null)) current[current.IndexOf(entry)] = updated;
-        else
+        if (!entry.IsGroup)
         {
-            current.Remove(entry);
-            if (current.Count == 0) sections.RemoveAt(source);
-            if (target is null) sections.Insert(current.Count == 0 ? source : source + 1, [updated]);
-            else target.Add(updated);
+            entry.Path = dialog.Folder;
+            Tree.Move(entry, dialog.Destination);
         }
-        Commit(sections);
-    }
-
-    private void RenameGroup(string group, string? name)
-    {
-        for (int i = 0; i < favorites.Count; i++)
-            if (Same(favorites[i].Group, group)) favorites[i] = favorites[i] with { Group = name };
-        RefreshItems();
-        Changed?.Invoke();
+        entry.Name = dialog.LabelText;
+        Commit();
     }
 
     internal void Remove(Favorite entry)
     {
-        if (!favorites.Remove(entry)) return;
-        RefreshItems();
-        Changed?.Invoke();
+        if (entry.IsGroup || Tree.Parent(entry)?.Children?.Remove(entry) != true) return;
+        Commit();
         Notice?.Invoke("已移除书签");
     }
 
-    private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-
-    private static void MoveSection(List<List<Favorite>> sections, int from, int to)
+    internal void AddTab(Favorite tab, Favorite parent, int? slot = null)
     {
-        var source = sections[from];
-        sections.RemoveAt(from);
-        sections.Insert(to, source);
+        var existing = Tree.Find(tab.Path);
+        if (existing != null)
+        {
+            if (Tree.Move(existing, parent, slot))
+            {
+                Commit();
+                Notice?.Invoke($"书签已移至「{parent.Name}」");
+            }
+            else Notice?.Invoke("这个文件夹已在此处。");
+            return;
+        }
+        if (Tree.Count >= Workspace.MaxFavorites) { Notice?.Invoke("书签已满，请先移除一个。"); return; }
+        parent.Children!.Insert(slot ?? parent.Children.Count, tab);
+        Commit();
+        Notice?.Invoke($"已在「{parent.Name}」添加书签");
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         pressPoint = e.Location;
-        var item = GetItemAt(pressPoint);
-        pressed = e.Button == MouseButtons.Left && item is ToolStripButton ? Items.IndexOf(item) : -1;
+        pressed = e.Button == MouseButtons.Left ? GetItemAt(e.Location)?.Tag as Favorite : null;
         base.OnMouseDown(e);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        pressed = -1;
+        pressed = null;
         base.OnMouseUp(e);
         if (e.Button == MouseButtons.Right && GetItemAt(e.Location) is null or ToolStripLabel)
         {
             var actions = CreatePopup();
-            actions.Items.Add("管理书签…", null, (_, _) => ManageRequested?.Invoke());
+            AddBarCommands(actions.Items);
             actions.Show(this, e.Location);
         }
     }
@@ -308,32 +362,37 @@ internal sealed class BookmarkBar : ToolStrip
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (e.Button != MouseButtons.Left || pressed < 0 || dragging >= 0) return;
+        if (e.Button != MouseButtons.Left || pressed == null || dragging != null) return;
         var size = SystemInformation.DragSize;
         if (Math.Abs(e.X - pressPoint.X) < size.Width && Math.Abs(e.Y - pressPoint.Y) < size.Height) return;
         dragging = pressed;
-        pressed = -1;
+        pressed = null;
         try { DoDragDrop(new DataObject(DragFormat, "move"), DragDropEffects.Move); }
-        finally { dragging = -1; Mark(-1); }
+        finally { dragging = null; Mark(null); }
     }
 
-    private int Insertion(int screenX, out int pos)
+    // The middle of a folder accepts children. Its two edges remain insertion slots.
+    private (Favorite Parent, int? Slot, int Marker) Hit(int x)
     {
-        int x = PointToClient(new Point(screenX, 0)).X;
-        pos = Padding.Left;
-        for (int i = 0; i < Items.Count; i++)
+        int pos = Padding.Left, index = 0;
+        foreach (ToolStripItem item in Items)
         {
-            var item = Items[i];
-            if (item is not ToolStripButton || item.Placement != ToolStripItemPlacement.Main) break;
-            if (x < item.Bounds.Left + item.Width / 2) return i;
-            pos = item.Bounds.Right;
+            if (item.Tag is not Favorite node || item.Placement != ToolStripItemPlacement.Main) break;
+            var bounds = item.Bounds;
+            int edge = Math.Min(bounds.Width / 4, LogicalToDeviceUnits(13));
+            if (node.IsGroup && node != dragging && x >= bounds.Left + edge && x < bounds.Right - edge)
+                return (node, null, -1);
+            if (x < bounds.Left + bounds.Width / 2) break;
+            pos = bounds.Right;
+            index++;
         }
-        return favorites.Count == 0 ? 0 : Items.Count;
+        return (Root, index, pos);
     }
 
-    private void Mark(int x)
+    private void Mark(Favorite? group, int x = -1)
     {
-        if (marker == x) return;
+        if (marker == x && highlighted == group) return;
+        highlighted = group;
         marker = x;
         Invalidate();
     }
@@ -342,114 +401,73 @@ internal sealed class BookmarkBar : ToolStrip
     {
         base.OnPaint(e);
         if (marker >= 0) e.Graphics.FillRectangle(SystemBrushes.Highlight, marker, 3, 2, Math.Max(1, Height - 6));
+        if (highlighted != null)
+            foreach (ToolStripItem item in Items)
+                if (item.Tag == highlighted)
+                {
+                    using var brush = new SolidBrush(Color.FromArgb(44, SystemColors.Highlight));
+                    e.Graphics.FillRectangle(brush, item.Bounds);
+                    e.Graphics.DrawRectangle(SystemPens.Highlight, Rectangle.Inflate(item.Bounds, -1, -1));
+                }
     }
 
     protected override void OnDragEnter(DragEventArgs drgevent) => OnDragOver(drgevent);
-    protected override void OnDragLeave(EventArgs e) => Mark(-1);
+    protected override void OnDragLeave(EventArgs e) => Mark(null);
+
+    private DragDropEffects Effect(DragEventArgs e, Favorite target)
+    {
+        if (dragging != null && e.Data?.GetDataPresent(DragFormat) == true)
+            return Tree.Parent(dragging) != null && Tree.CheckDestination(dragging, target) == null ?
+                e.AllowedEffect & DragDropEffects.Move : DragDropEffects.None;
+        if (TabStrip.DraggedBookmark(e.Data) != null) return e.AllowedEffect & DragDropEffects.Link;
+        if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true)
+            return e.AllowedEffect.HasFlag(DragDropEffects.Link) ? DragDropEffects.Link : e.AllowedEffect & DragDropEffects.Copy;
+        return DragDropEffects.None;
+    }
 
     protected override void OnDragOver(DragEventArgs e)
     {
-        e.Effect = DragDropEffects.None;
-        if (dragging >= 0) e.Effect = e.AllowedEffect & DragDropEffects.Move;
-        else if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true)
-            e.Effect = e.AllowedEffect.HasFlag(DragDropEffects.Link) ? DragDropEffects.Link : e.AllowedEffect & DragDropEffects.Copy;
-        Insertion(e.X, out int x);
-        Mark(e.Effect == DragDropEffects.None ? -1 : x);
+        var hit = Hit(PointToClient(new Point(e.X, e.Y)).X);
+        e.Effect = Effect(e, hit.Parent);
+        if (e.Effect == DragDropEffects.None) Mark(null);
+        else Mark(hit.Parent == Root ? null : hit.Parent, hit.Marker);
     }
 
     protected override void OnDragDrop(DragEventArgs e)
     {
-        Mark(-1);
+        Mark(null);
+        var (target, slot, _) = Hit(PointToClient(new Point(e.X, e.Y)).X);
+        e.Effect = Effect(e, target);
         if (e.Effect == DragDropEffects.None) return;
-        int index = Insertion(e.X, out _);
-        if (dragging >= 0)
-        {
-            if (index > dragging) index--;
-            if (dragging == index) return;
-            var sections = Sections();
-            if (dragging >= sections.Count || index >= sections.Count) return;
-            MoveSection(sections, dragging, index);
-            Commit(sections);
-        }
-        else if (e.Data?.GetData(DataFormats.FileDrop) is string[] paths) AddFolders(paths, index);
+        if (dragging != null) MoveBookmark(dragging, target, slot);
+        else if (TabStrip.DraggedBookmark(e.Data) is { } tab) AddTab(tab, target, slot);
+        else if (e.Data?.GetData(DataFormats.FileDrop) is string[] paths) AddFolders(paths, target, slot);
     }
 
-    private void AddFolders(string[] paths, int index)
+    private void AddFolders(string[] paths, Favorite parent, int? slot = null)
     {
-        var sections = Sections();
-        var seen = favorites.Select(f => Path.TrimEndingDirectorySeparator(f.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        int added = 0;
+        int index = slot ?? parent.Children!.Count;
+        int added = 0, count = Tree.Count;
         string? message = null;
         foreach (string path in paths)
         {
-            if (favorites.Count + added >= Workspace.MaxFavorites) { message = "书签已满，请先移除一个。"; break; }
+            if (count + added >= Workspace.MaxFavorites) { message = "书签已满，请先移除一个。"; break; }
             if (!Path.IsPathFullyQualified(path) || !Workspace.ValidLocation(path) || !Directory.Exists(path))
             { message = "只能添加可访问的文件夹。"; continue; }
             string folderPath = Path.TrimEndingDirectorySeparator(path);
-            if (!seen.Add(folderPath)) { message = "这个文件夹已在书签中。"; continue; }
+            if (Tree.Find(folderPath) != null) { message = "这个文件夹已在书签中。"; continue; }
             string name = Path.GetFileName(folderPath);
             if (name.Length == 0) name = folderPath;
-            sections.Insert(index + added++, [new Favorite(folderPath, Favorite.Shorten(name))]);
+            parent.Children!.Insert(index + added++, new Favorite(folderPath, Favorite.Shorten(name)));
         }
-        if (added > 0) Commit(sections);
+        if (added > 0) Commit();
         Notice?.Invoke((added > 0 ? $"已添加 {added} 个书签。" : "") + message);
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { popup?.Dispose(); folder.Dispose(); }
+        if (disposing) { popup?.Dispose(); folder.Dispose(); groupIcon.Dispose(); }
         base.Dispose(disposing);
-    }
-
-    internal void SmokeTest(string scratch)
-    {
-        if (favorites.Count != 0) throw new InvalidOperationException("Run bookmark tests with an empty list.");
-        string stateFile = Path.Combine(scratch, $"bookmarks-{Guid.NewGuid():N}.json");
-        try
-        {
-            string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-            AddFolders([scratch, windows, Environment.SystemDirectory, scratch + Path.DirectorySeparatorChar, stateFile], 0);
-            if (favorites.Count != 3 || favorites[0].Path != scratch)
-                throw new InvalidOperationException("Bookmark drop accepted duplicates or invalid paths.");
-            UpdateBookmark(favorites[0], "项目 & 资料", "开发");
-            UpdateBookmark(favorites[2], "系统", "开发");
-            var sections = Sections();
-            if (sections.Count != 2 || sections[0].Count != 2)
-                throw new InvalidOperationException("Bookmarks did not join the requested group.");
-            MoveSection(sections, 0, 1);
-            Commit(sections);
-            RenameGroup("开发", "工作");
-            if (favorites[0].Path != windows || favorites[1] != new Favorite(scratch, "项目 & 资料", "工作"))
-                throw new InvalidOperationException("Reordering or renaming a group changed its members.");
-            string? opened = null;
-            string[] group = [];
-            OpenRequested += (path, _) => opened = path;
-            OpenGroupRequested += paths => group = paths;
-            bool toggled = false;
-            using var menu = new ContextMenuStrip();
-            var book = new ToolStripMenuItem();
-            menu.Items.Add(book);
-            FillBookmarks(book, menu, scratch, () => toggled = true);
-            book.DropDownItems[0].PerformClick();
-            var section = book.DropDownItems.OfType<ToolStripMenuItem>().Single(i => i.HasDropDownItems);
-            section.DropDownItems[0].PerformClick();
-            section.DropDownItems[section.DropDownItems.Count - 1].PerformClick();
-            if (!toggled || opened != scratch || !group.SequenceEqual([scratch, Environment.SystemDirectory]))
-                throw new InvalidOperationException("The bookmarks menu did not use the current groups");
-            var state = new Workspace([], 0, favorites.ToArray(), ShowBookmarks: false, ShowPreview: false,
-                PreviewWidth: 430, NavigationWidth: 230);
-            state.Save(stateFile);
-            var (loaded, recovered) = Workspace.Read(stateFile);
-            if (recovered || !favorites.SequenceEqual(loaded.Favorites) || loaded.ShowBookmarks || loaded.ShowPreview ||
-                loaded.PreviewWidth != 430 || loaded.NavigationWidth != 230)
-                throw new InvalidOperationException("Bookmark groups or pane settings were not saved.");
-            UpdateBookmark(favorites[1], "临时", null);
-            RenameGroup("工作", null);
-            Remove(favorites[0]);
-            if (favorites.Count != 2 || favorites.Any(f => f.Group != null) || favorites.All(f => f.Name != "临时"))
-                throw new InvalidOperationException("Removing a group changed a bookmark.");
-        }
-        finally { File.Delete(stateFile); }
     }
 
     private sealed class BookmarkEditor : Form
@@ -459,14 +477,19 @@ internal sealed class BookmarkBar : ToolStrip
         private readonly TextBox label = new() { Dock = DockStyle.Fill };
         private readonly ComboBox groupName = new()
         {
-            Dock = DockStyle.Fill, MaxLength = Favorite.MaxGroupLength, AccessibleName = "分组"
+            Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "分组"
         };
         public string LabelText => label.Text.Trim();
-        public string? GroupName => string.IsNullOrWhiteSpace(groupName.Text) ? null : groupName.Text.Trim();
-
-        public BookmarkEditor(Favorite entry, bool group, IEnumerable<string> names, IEnumerable<string> existing)
+        public Favorite Destination => ((DestinationItem)groupName.SelectedItem!).Node;
+        private sealed record DestinationItem(Favorite Node, string Label)
         {
-            Text = group ? "重命名分组" : "编辑书签";
+            public override string ToString() => Label;
+        }
+
+        public BookmarkEditor(BookmarkTree tree, Favorite parent, Favorite? entry)
+        {
+            bool group = entry == null || entry.IsGroup;
+            Text = entry == null ? "新建分组" : group ? "重命名分组" : "编辑书签";
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MinimizeBox = MaximizeBox = ShowInTaskbar = false;
@@ -484,27 +507,30 @@ internal sealed class BookmarkBar : ToolStrip
             fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
             label.AccessibleName = group ? "分组名" : "书签名称";
             label.MaxLength = group ? Favorite.MaxGroupLength : Favorite.MaxNameLength;
-            label.Text = group ? entry.Group : entry.Name;
+            label.Text = entry?.Name ?? "";
             fields.Controls.Add(new Label { Text = "名称", AutoSize = true, Margin = new Padding(3, 6, 0, 0) }, 0, 0);
             fields.Controls.Add(label, 1, 0);
-            var groups = names.ToArray();
+
             if (!group)
             {
                 fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
                 fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
                 fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
                 fields.Controls.Add(new Label { Text = "位置", AutoSize = true, Margin = new Padding(3, 6, 0, 0) }, 0, 1);
-                folderPath.Text = entry.Path;
+                folderPath.Text = entry!.Path;
                 fields.Controls.Add(folderPath, 1, 1);
                 fields.Controls.Add(new Label { Text = "分组", AutoSize = true, Margin = new Padding(3, 6, 0, 0) }, 0, 2);
-                groupName.Items.AddRange(groups);
-                groupName.Text = entry.Group ?? "";
+                foreach (var (node, caption) in tree.Destinations())
+                {
+                    int index = groupName.Items.Add(new DestinationItem(node, caption));
+                    if (node == parent) groupName.SelectedIndex = index;
+                }
                 fields.Controls.Add(groupName, 1, 2);
-                var help = new Label { AutoSize = true, Text = "输入名称可新建分组，留空可移回书签栏。", ForeColor = SystemColors.GrayText };
+                var help = new Label { AutoSize = true, Text = "选择「书签栏」可将书签移回顶层。", ForeColor = SystemColors.GrayText };
                 fields.Controls.Add(help, 1, 3);
             }
 
-            var save = new Button { Text = "保存", AutoSize = true };
+            var save = new Button { Text = entry == null ? "创建" : "保存", AutoSize = true, Enabled = LabelText.Length > 0 };
             var cancel = new Button { Text = "取消", AutoSize = true, DialogResult = DialogResult.Cancel };
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
             buttons.Controls.AddRange([cancel, save]);
@@ -516,21 +542,22 @@ internal sealed class BookmarkBar : ToolStrip
             label.TextChanged += (_, _) => save.Enabled = LabelText.Length > 0;
             save.Click += (_, _) =>
             {
-                if (!group && (!Workspace.ValidLocation(Folder) || existing.Any(f => Same(Path.TrimEndingDirectorySeparator(f), Folder))))
+                if (!group && (!Workspace.ValidLocation(Folder) || (tree.Find(Folder) is { } other && other != entry)))
                 {
                     MessageBox.Show(this, "请填写完整的文件夹路径，并检查是否已有相同位置的书签。", Text,
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                     folderPath.Focus();
                     return;
                 }
-                if (group && !Same(LabelText, entry.Group) && groups.Contains(LabelText, StringComparer.OrdinalIgnoreCase))
+                if (group && tree.CheckDestination(entry, parent, LabelText) is { } reason)
                 {
-                    MessageBox.Show(this, "已有同名分组，请换一个名称。", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, reason, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     label.Focus();
                     return;
                 }
                 DialogResult = DialogResult.OK;
             };
+            Shown += (_, _) => { label.Focus(); label.SelectAll(); };
             ResumeLayout(true);
         }
     }

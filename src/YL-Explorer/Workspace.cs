@@ -7,17 +7,6 @@ internal sealed record WindowPlacement(int X, int Y, int Width, int Height, bool
 internal sealed record SavedWindow(SavedTab[] Tabs, int Selected, WindowPlacement? Position,
     bool ShowBookmarks, bool ShowPreview, bool ShowDetails, bool ShowTree, bool CollapseRibbon,
     int PreviewWidth, int NavigationWidth);
-internal sealed record Favorite(string Path, string Name, string? Group = null)
-{
-    public const int MaxNameLength = 150, MaxGroupLength = 50;
-    public static string Shorten(string name)
-    {
-        if (name.Length <= MaxNameLength) return name;
-        int end = char.IsHighSurrogate(name[MaxNameLength - 1]) ? MaxNameLength - 1 : MaxNameLength;
-        return name[..end];
-    }
-}
-
 internal sealed record Workspace(SavedTab[] Tabs, int Selected, Favorite[] Favorites, bool RestoreTabs = true,
     bool ShowBookmarks = true, bool ShowPreview = true, int PreviewWidth = 360, int NavigationWidth = 220,
     bool ShowTree = true, bool ShowDetails = false, bool CollapseRibbon = false,
@@ -64,10 +53,7 @@ internal sealed record Workspace(SavedTab[] Tabs, int Selected, Favorite[] Favor
                     Tabs = ValidTabs(saved.Tabs),
                     OtherWindows = saved.OtherWindows?.Where(w => w?.Tabs != null).Take(MaxWindows - 1)
                         .Select(w => w with { Tabs = ValidTabs(w.Tabs) }).Where(w => w.Tabs.Length > 0).ToArray(),
-                    Favorites = saved.Favorites.Where(f => f is not null && ValidLocation(f.Path) &&
-                        !string.IsNullOrWhiteSpace(f.Name) && f.Name.Length <= Favorite.MaxNameLength &&
-                        (f.Group is null || (!string.IsNullOrWhiteSpace(f.Group) && f.Group.Length <= Favorite.MaxGroupLength)))
-                        .DistinctBy(f => f.Path, StringComparer.OrdinalIgnoreCase).Take(MaxFavorites).ToArray()
+                    Favorites = BookmarkTree.Read(saved.Favorites)
                 }, !string.Equals(file, path, StringComparison.Ordinal));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }

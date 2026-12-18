@@ -12,7 +12,7 @@ Name "${APP_NAME}"
 !include "WinVer.nsh"
 
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "0.6.6"
+  !define PRODUCT_VERSION "0.7.0"
 !endif
 !ifndef TEST_BUILD
   !define APP_KEY "Software\Yueli\YL-Explorer\Install"

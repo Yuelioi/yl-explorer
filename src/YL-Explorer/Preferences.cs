@@ -24,6 +24,7 @@ internal sealed record Preferences
     public bool ConfirmClose { get; init; }
     public int TabWidth { get; init; } = 196;
     public BarTheme Theme { get; init; }
+    public bool ShortcutsEnabled { get; init; } = true;
     public Dictionary<TabAction, Keys> Shortcuts { get; init; } = [];
 
     internal string NewLocation(string? current) => NewTab switch
@@ -38,7 +39,10 @@ internal sealed record Preferences
         (Workspace.ValidLocation(Home) && Path.IsPathFullyQualified(Home) && Home.IndexOfAny(Path.GetInvalidPathChars()) < 0);
 
     internal Keys Binding(TabAction action) => Shortcuts.GetValueOrDefault(action, KeyMap.Commands[action].Default);
-    internal string Hint(TabAction action) => KeyMap.Format(Binding(action));
+    internal bool Enabled(TabAction action) => ShortcutsEnabled && Binding(action) != Keys.None;
+    internal string Hint(TabAction action) => ShortcutsEnabled ? KeyMap.Format(Binding(action)) : "";
+    internal string WithHint(string label, TabAction action) => Enabled(action) ? $"{label}（{Hint(action)}）" : label;
+    internal string WithHint(string label, string keys) => ShortcutsEnabled ? $"{label}（{keys}）" : label;
 }
 
 internal static class KeyMap
@@ -70,6 +74,7 @@ internal static class KeyMap
 
     internal static string? Problem(Keys keys, TabAction changed, Preferences options)
     {
+        if (keys == Keys.None) return null;
         var key = keys & Keys.KeyCode;
         var mods = keys & Keys.Modifiers;
         if (mods is not (Keys.Control or Keys.Alt or (Keys.Control | Keys.Shift) or (Keys.Alt | Keys.Shift))
@@ -88,6 +93,7 @@ internal static class KeyMap
 
     internal static string Format(Keys value)
     {
+        if (value == Keys.None) return "";
         string key = (value & Keys.KeyCode) switch
         {
             Keys.PageDown => "PgDn", Keys.PageUp => "PgUp", var other => other.ToString()

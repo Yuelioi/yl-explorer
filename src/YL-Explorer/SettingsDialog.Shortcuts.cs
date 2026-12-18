@@ -43,7 +43,7 @@ internal sealed partial class SettingsDialog
         foreach (var (action, button) in bindings)
         {
             button.Enabled = options.ShortcutsEnabled;
-            button.BackColor = button.Enabled ? Color.White : Canvas;
+            button.BackColor = button.Enabled ? AppTheme.Paper : Canvas;
             button.Text = BindingLabel(action);
             button.ForeColor = options.Binding(action) == Keys.None ? Muted : Ink;
             button.AccessibleName = KeyMap.Commands[action].Label + " " + button.Text;
@@ -61,14 +61,15 @@ internal sealed partial class SettingsDialog
             StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(460, 214), KeyPreview = true,
             MinimizeBox = false, MaximizeBox = false, ForeColor = Ink, BackColor = Canvas, Font = Font
         };
+        dialog.HandleCreated += (_, _) => AppTheme.StyleCaption(dialog);
         dialog.SuspendLayout();
         dialog.AutoScaleDimensions = new SizeF(96, 96);
         dialog.AutoScaleMode = AutoScaleMode.Dpi;
         Caption(dialog, "更改「" + KeyMap.Commands[action].Label + "」的快捷键", 22, 14, 420, 32, bold);
         var sample = Caption(dialog, BindingLabel(action), 22, 55, 416, 44, titleFont, Accent);
-        sample.BackColor = Color.White;
+        sample.BackColor = AppTheme.Paper;
         sample.TextAlign = ContentAlignment.MiddleCenter;
-        var message = Caption(dialog, "按下新组合键，或点「停用此项」取消绑定。\n可用 Ctrl 或 Alt 搭配字母、Page Up 或 Page Down。", 22, 100, 416, 50, color: Muted);
+        var message = Caption(dialog, "按下新组合键，或点「停用此项」取消绑定。\n可用 F6、F9 或 Ctrl、Alt 搭配字母、Page Up、Page Down。", 22, 100, 416, 50, color: Muted);
         var ok = ActionButton(dialog, "确定", 250, 162, 90, () => dialog.DialogResult = DialogResult.OK, true);
         var cancel = ActionButton(dialog, "取消", 348, 162, 90, () => dialog.DialogResult = DialogResult.Cancel);
         cancel.DialogResult = DialogResult.Cancel;

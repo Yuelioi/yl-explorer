@@ -1,20 +1,34 @@
 # YL-Explorer · 月离文件管理器
 
-给 Windows 文件夹加上浏览器式标签页。固定常用目录、一次打开整组书签，或把标签拖到另一个窗口。文件列表、右键菜单和左侧导航沿用 Windows 的原生视图。
+把常用文件夹收进分组书签，用标签页在目录间切换。需要整理文件时，按 **F9** 把两个目录并排放在一个窗口里。文件列表、左侧导航和右键菜单沿用 Windows 原生界面。
 
-[使用指南](docs/usage.md) · [快捷键](docs/usage.md#键盘操作) · [从源码构建](docs/build.md) · [测试范围](VERIFICATION.md) · [MIT 许可证](LICENSE)
+[下载最新版](https://github.com/Yuelioi/yl-explorer/releases/latest) · [月离软件站](https://apps.yuelili.com/software/yl-explorer) · [使用指南](docs/usage.md) · [快捷键](docs/usage.md#键盘操作) · [从源码构建](docs/build.md) · [测试范围](VERIFICATION.md) · [MIT 许可证](LICENSE)
 
-![YL-Explorer 的标签栏、分组书签和文件预览](docs/explorer.png)
+![深色模式下，左栏浏览拍摄素材，右栏整理剪辑工程](docs/dual-dark.png)
+
+## 双栏对照
+
+比如整理一次拍摄的素材，先打开「拍摄素材」，再右键「剪辑工程」标签，选「在右侧分栏打开」。现在可以一边浏览原片，一边把选中的文件拖到右栏。松开鼠标前，留意 Windows 的复制或移动提示。
+
+- **选中一栏**　点击文件列表或按 `F6` 切换。蓝线标出当前栏，左侧导航、书签和预览跟随它。两栏各有自己的地址、搜索和前进后退记录。
+- **调整空间**　拖动中间分隔线改变栏宽，按 `Esc` 取消拖动。再次按 `F9` 回到单栏，两个标签都会保留。
+- **接着上次整理**　开启「启动时恢复窗口和标签」后，下次打开时保留左右位置、栏宽比例和当前栏。
+
+## 深色模式
+
+点左上角应用图标，进入 **设置 → 外观 → 应用主题**，选择「深色」「浅色」或「跟随系统」。保存后，已打开的窗口会一起切换，文件列表、目录树、地址栏和代码预览也会更新。
+
+原生文件列表的深色显示依赖 Windows 10 1903 及以上版本。高对比度模式和第三方预览插件可能使用自己的配色。
 
 ## 选择下载文件
 
-适用于 **Windows 10 及以上 x64**。在 Releases 中选择一个轻量版程序即可。
+适用于 **Windows 10 及以上 x64**。轻量版使用系统安装的 .NET 桌面运行时，便携程序不到 1 MB。
 
-| 想怎么使用 | 0.7.1 文件名 | 说明 |
+| 想怎么使用 | 0.8.0 下载 | 说明 |
 | --- | --- | --- |
-| 先试用 | `YL-Explorer-0.7.1-win-x64-lite.exe` | 单文件便携版，双击运行 |
-| 安装到当前账户 | `YL-Explorer-0.7.1-win-x64-lite-setup.exe` | 提供开始菜单快捷方式和卸载入口 |
-| 核对下载文件 | `SHA256SUMS.txt` | 和 PowerShell 的 `Get-FileHash` 结果比对 |
+| 先试用 | [便携版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.8.0/YL-Explorer-0.8.0-win-x64-lite.exe) | 单文件，双击运行 |
+| 安装到当前账户 | [安装版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.8.0/YL-Explorer-0.8.0-win-x64-lite-setup.exe) | 提供开始菜单快捷方式和卸载入口 |
+| 核对下载文件 | [SHA256SUMS.txt](https://github.com/Yuelioi/yl-explorer/releases/download/v0.8.0/SHA256SUMS.txt) | 和 PowerShell 的 `Get-FileHash` 结果比对 |
 
 轻量版需要 [.NET 10 桌面运行时](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)。如果出现运行时提示，点「前往微软下载」，选择 **.NET 桌面运行时 → Windows x64**，装好后回到提示窗口点「重新检测」。当前程序和安装包均未签名，请确认下载来源后再运行。
 
@@ -22,7 +36,11 @@
 
 **升级前**，在 YL-Explorer 中点「文件 → 退出所有窗口」。便携版与安装版共用当前账户的设置和书签。已有窗口运行时，再次启动会把打开请求交给它。
 
-## 常用操作
+## 标签页、书签与预览
+
+右键书签栏空白处新建分组，把同一个项目的标签拖进去。下次右键分组选择「在标签页中全部打开」，就能一次打开整组目录。
+
+![浅色模式下的分组书签和拍摄清单预览](docs/explorer.png)
 
 | 想做什么 | 操作 |
 | --- | --- |

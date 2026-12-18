@@ -1,0 +1,149 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+
+namespace YLExplorer;
+
+internal static class AppTheme
+{
+    // Values passed to SetPreferredAppMode. High contrast must relinquish any
+    // forced process theme even when the previous palette was already light.
+    internal enum Mode { System = 0, Dark = 2, Light = 3 }
+    internal static Mode Current { get; private set; }
+    internal static bool Dark => Current == Mode.Dark;
+    internal static Color Paper => Dark ? Color.FromArgb(32, 32, 32) : Color.White;
+    internal static Color Surface => Dark ? Color.FromArgb(42, 43, 46) : Color.FromArgb(247, 248, 250);
+    internal static Color Ink => Dark ? Color.FromArgb(237, 239, 243) : Color.FromArgb(31, 39, 50);
+    internal static Color Muted => Dark ? Color.FromArgb(185, 194, 207) : Color.FromArgb(83, 99, 120);
+    internal static Color Line => Dark ? Color.FromArgb(75, 79, 86) : Color.FromArgb(218, 223, 230);
+    internal static Color Accent => Dark ? Color.FromArgb(122, 192, 255) : Color.FromArgb(0, 101, 181);
+    internal static Color Selection => Dark ? Color.FromArgb(44, 68, 94) : Color.FromArgb(230, 241, 255);
+    internal static Color Hover => Dark ? Color.FromArgb(56, 64, 75) : Color.FromArgb(234, 242, 252);
+
+    internal static Mode Resolve(BarTheme theme)
+    {
+        if (SystemInformation.HighContrast) return Mode.System;
+        bool dark = theme == BarTheme.Dark || (theme == BarTheme.System &&
+            Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "AppsUseLightTheme", null) is 0);
+        return dark ? Mode.Dark : Mode.Light;
+    }
+
+    // The Shell reads the process preference when it constructs a DirectUI view.
+    // Ordinal 135 had a different signature before Windows 10 1903.
+    [DllImport("uxtheme.dll", EntryPoint = "#135")]
+    private static extern int SetPreferredAppMode(int mode);
+    [DllImport("uxtheme.dll", EntryPoint = "#133")]
+    private static extern bool AllowDarkModeForWindow(nint hwnd, bool allow);
+    [DllImport("uxtheme.dll", EntryPoint = "#136")]
+    private static extern void FlushMenuThemes();
+    [DllImport("user32.dll")]
+    private static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(nint parent, Visit visit, nint context);
+    private delegate bool Visit(nint hwnd, nint context);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint SendMessage(nint window, uint message, nint wParam, string lParam);
+
+    internal static void Configure(BarTheme theme)
+    {
+        Current = Resolve(theme);
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362))
+        {
+            SetPreferredAppMode((int)Current);
+            FlushMenuThemes();
+        }
+        ToolStripManager.Renderer = Dark ? new DarkMenu() :
+            new ToolStripProfessionalRenderer();
+    }
+
+    internal static void RefreshShell(Control host)
+    {
+        if (!host.IsHandleCreated) return;
+        // Views created in ForceLight mode have no per-window dark opt-in.
+        // Set it before notifying DirectUI so existing lists update in place.
+        if (Dark && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362))
+            EnumChildWindows(host.Handle, (window, _) =>
+            {
+                AllowDarkModeForWindow(window, true);
+                return true;
+            }, 0);
+        EnumChildWindows(host.Handle, (window, _) =>
+        {
+            SendMessage(window, 0x001A, 0, "ImmersiveColorSet");
+            SendMessage(window, 0x031A, 0, 0); // WM_THEMECHANGED
+            return true;
+        }, 0);
+    }
+
+    private sealed class DarkMenu() : ToolStripProfessionalRenderer(new MenuColors())
+    {
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? Ink : Color.Gray;
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            e.ArrowColor = Muted;
+            base.OnRenderArrow(e);
+        }
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
+
+    internal static void StyleCaption(Form form)
+    {
+        if (!Dark || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362)) return;
+        int enabled = 1;
+        int immersiveDark = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) ? 20 : 19;
+        DwmSetWindowAttribute(form.Handle, immersiveDark, ref enabled, sizeof(int));
+    }
+
+    internal static void StyleDialog(Form form)
+    {
+        if (!Dark) return;
+        StyleCaption(form);
+        form.BackColor = Paper;
+        form.ForeColor = Ink;
+        void Apply(Control parent)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                if (c is TextBoxBase or ListView or TreeView or ComboBox)
+                {
+                    c.BackColor = Surface;
+                    c.ForeColor = Ink;
+                    if (c is ComboBox box) box.FlatStyle = FlatStyle.Flat;
+                }
+                if (c is Button b)
+                {
+                    b.FlatStyle = FlatStyle.Flat;
+                    b.FlatAppearance.BorderColor = Line;
+                    b.FlatAppearance.MouseOverBackColor = Hover;
+                    b.BackColor = Surface;
+                    b.ForeColor = Ink;
+                }
+                if (c.BackColor == SystemColors.Control) c.BackColor = Paper;
+                if (c.HasChildren) Apply(c);
+            }
+        }
+        Apply(form);
+    }
+
+    private sealed class MenuColors : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground => Surface;
+        public override Color MenuBorder => Line;
+        public override Color MenuItemSelected => Selection;
+        public override Color MenuItemBorder => Selection;
+        public override Color ImageMarginGradientBegin => Surface;
+        public override Color ImageMarginGradientMiddle => Surface;
+        public override Color ImageMarginGradientEnd => Surface;
+        public override Color SeparatorDark => Line;
+        public override Color SeparatorLight => Surface;
+        public override Color CheckBackground => Selection;
+        public override Color CheckSelectedBackground => Hover;
+    }
+}

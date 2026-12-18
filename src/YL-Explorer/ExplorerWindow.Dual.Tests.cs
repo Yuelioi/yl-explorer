@@ -1,0 +1,168 @@
+namespace YLExplorer;
+
+internal sealed partial class ExplorerWindow
+{
+    private static async Task TestSplit(string scratch)
+    {
+        string a = Directory.CreateDirectory(Path.Combine(scratch, "左栏")).FullName;
+        string b = Directory.CreateDirectory(Path.Combine(scratch, "右栏")).FullName;
+        string child = Directory.CreateDirectory(Path.Combine(b, "子目录")).FullName;
+        string state = Path.Combine(scratch, "split.json");
+        var options = Preferences.Default with { Theme = BarTheme.Dark };
+        (Workspace.Empty with { Tabs = [new(a, false), new(b, false)], Options = options with { Theme = BarTheme.Light }, ShowPreview = false }).Save(state);
+        using (var session = new ExplorerSession(state, true))
+        {
+            session.Start([], false);
+            var w = session.Windows.Single();
+            var first = w.Active!;
+            await ExpectPath(first, a);
+            w.splitToggle.PerformClick();
+            var other = w.Active!;
+            await ExpectPath(other, b);
+            if (!w.Dual || w.peer?.Pane != first || !first.Visible || !other.Visible ||
+                first.Parent == other.Parent || w.primaryBar.Address.Text != a || w.address.Text != b)
+                throw new InvalidOperationException("Split view did not keep both native folders visible");
+            w.address.Text = child;
+            w.NavigateAddress();
+            await ExpectPath(other, child);
+            w.History(ExplorerPane.Back);
+            await ExpectPath(other, b);
+            // Start light so the Shell views are created before their first dark theme.
+            await WaitUntil(() => other.Count(false) == 1, "Right pane did not finish enumerating");
+            other.ChangeSelection(SelectionChange.All);
+            w.SavePreferences(options, w.ViewChoices);
+            if (w.Active != other || w.peer?.Pane != first || !other.CanGoForward ||
+                !Same(other.SelectedFolder(), child) || !first.HasNativeView() || !other.HasNativeView())
+                throw new InvalidOperationException("Changing theme lost split selection or navigation history");
+            w.secondaryBar.Search.Controls.OfType<TextBox>().Single().Text = "草稿";
+            w.RouteSide(first.Handle);
+            if (w.Active != first || w.find.Query != "" || w.address.Text != a)
+                throw new InvalidOperationException("Pointer activation did not route commands to the left folder");
+            w.HandleShortcut(options.Binding(TabAction.OtherPane));
+            if (w.Active != other || w.find.Query != "草稿" || w.address.Text != b)
+                throw new InvalidOperationException("Switching sides lost a search draft");
+            w.SetPreferences(options with { ShortcutsEnabled = false, Theme = BarTheme.Light });
+            if (w.HandleShortcut(options.Binding(TabAction.Split)) || !w.Dual || AppTheme.Dark)
+                throw new InvalidOperationException("Disabled shortcut or theme change affected split state");
+            w.SetPreferences(options);
+            w.ClientSize = new Size(w.ScalePx(610), w.ScalePx(450));
+            var choices = w.ViewChoices;
+            w.HandleShortcut(Keys.Alt | Keys.P);
+            if (w.ViewChoices != choices || w.previewToggle.Enabled || w.navigationToggle.Enabled)
+                throw new InvalidOperationException("A hidden pane shortcut changed the saved layout");
+            w.RunCommand(FileCommand.ShowDetails, w.ribbon);
+            if (w.ViewChoices != choices) throw new InvalidOperationException("Hidden details overwrote pane choices");
+            foreach (var bar in new[] { w.primaryBar, w.secondaryBar })
+            {
+                bar.PathBox.Edit();
+                if (bar.Address.Width < w.ScalePx(32) || bar.PathBox.Bounds.IntersectsWith(bar.Search.Bounds))
+                    throw new InvalidOperationException("Narrow split view lost its editable path");
+                bar.PathBox.EndEdit();
+            }
+            w.ClientSize = new Size(w.ScalePx(1210), w.ScalePx(615));
+            if (!w.navigationToggle.Enabled || !w.previewToggle.Enabled || w.ViewChoices != choices)
+                throw new InvalidOperationException("Widening the split did not restore pane controls");
+            w.OpenBookmarkGroup([b, child]);
+            w.CloseRange(1, true);
+            if (!w.Dual || w.tabs.Count != 2 || w.Active != other || w.peer?.Pane != first ||
+                !Same(other.SelectedFolder(), child) || w.find.Query != "草稿")
+                throw new InvalidOperationException("Closing background tabs changed a visible split partner");
+            w.splitPercent = 41;
+            w.ArrangeColumns();
+            w.Select(w.tabs.FindIndex(t => t.Pane == other));
+            w.MoveTab(0, 1);
+            if (w.Active != other || w.peer?.Pane != first) throw new InvalidOperationException("Reorder lost split partners");
+            session.ExitAll();
+        }
+        // An external launch reusing the inactive tab must activate it without
+        // changing which side holds each native folder.
+        using (var session = new ExplorerSession(state, true))
+        {
+            session.Start([a], true);
+            var w = session.Windows.Single();
+            if (!w.Dual || w.rightActive || w.tabs.Count != 2 || w.splitPercent != 41)
+                throw new InvalidOperationException("External startup discarded the saved split");
+            await ExpectPath(w.Active!, a);
+            await ExpectPath(w.peer!.Pane!, b);
+            w.peer.Pinned = true;
+            w.OpenBookmarkGroup([a, child]);
+            var right = w.peer;
+            w.AcceptLaunch(child);
+            await ExpectPath(w.Active!, child);
+            if (w.tabs.Count != 3 || w.rightActive || w.peer != right || !w.Active!.Visible ||
+                !w.strip.Visible || !w.layout.Visible || !right.Pane!.Visible)
+                throw new InvalidOperationException("An external launch hid the split or duplicated a lazy tab");
+            w.AcceptLaunch(a);
+            await ExpectPath(w.Active!, a);
+            w.CloseRange(w.selected, false);
+            if (!w.Dual || w.tabs.Count != 2 || !w.peer!.Pinned || w.rightActive)
+                throw new InvalidOperationException("Closing other tabs hid a pinned partner");
+            w.peer.Pinned = false;
+            w.ActivateSide(true);
+            session.ExitAll();
+        }
+        using (var session = new ExplorerSession(state, true))
+        {
+            session.Start([], false);
+            var w = session.Windows.Single();
+            if (!w.Dual || !w.rightActive || w.splitPercent != 41 || w.find.Query != "")
+                throw new InvalidOperationException("Split layout or active side failed to restore");
+            await ExpectPath(w.Active!, b);
+            await ExpectPath(w.peer!.Pane!, a);
+            if (w.Active!.Parent != w.second || w.peer.Pane!.Parent != w.content)
+                throw new InvalidOperationException("Restored split tabs are in the wrong panels");
+            w.CloseTab();
+            if (w.Dual || w.tabs.Count != 1 || !Same(w.Active?.FolderPath, a) || !w.Active!.Visible)
+                throw new InvalidOperationException("Closing a side did not expand the surviving folder");
+            w.ToggleSplit();
+            await ExpectPath(w.Active!, a);
+            if (w.Active == w.peer?.Pane) throw new InvalidOperationException("Split duplicated the same native control");
+            for (int cycle = 0; cycle < 3; cycle++)
+            {
+                var current = w.Active;
+                w.HandleShortcut(options.Binding(TabAction.Split));
+                if (w.Dual || w.Active != current || !w.strip.Visible || !w.layout.Visible || !w.Active!.Visible)
+                    throw new InvalidOperationException("Collapsing split left a hidden view");
+                w.HandleShortcut(options.Binding(TabAction.Split));
+                if (!w.Dual || !w.Active!.Visible || !w.peer!.Pane!.Visible || !w.secondaryBar.Visible)
+                    throw new InvalidOperationException("Reopening split lost a view");
+            }
+            w.EndSplit();
+            if (w.Dual || w.tabs.Count != 2 || w.Active?.Parent != w.content)
+                throw new InvalidOperationException("Ending split dropped a tab");
+            w.ToggleSplit();
+            w.NewWindow();
+            var target = session.Windows[1];
+            await ExpectPath(target.Active!, a);
+            string sample = Path.Combine(a, "sample.cs");
+            File.WriteAllText(sample, "public class Sample { }");
+            target.ClientSize = new Size(target.ScalePx(1200), target.ScalePx(600));
+            target.TogglePreview();
+            await WaitUntil(() => target.SelectFileInView(sample), "Could not select preview sample");
+            await WaitUntil(() => target.preview.DisplayedText.Contains("Sample"), "Missing second window preview");
+            var editor = target.preview.Controls.OfType<TextPreview>().Single().Controls.OfType<RichTextBox>().Single();
+            Color Keyword()
+            {
+                editor.Select(0, 1);
+                return editor.SelectionColor;
+            }
+            var darkKeyword = Keyword();
+            w.SavePreferences(options with { Theme = BarTheme.Light }, w.ViewChoices);
+            await WaitUntil(() => target.preview.DisplayedText.Contains("Sample") && Keyword() != darkKeyword &&
+                Keyword() != editor.ForeColor, "Second window lost syntax highlighting on theme change");
+            target.TogglePreview();
+            File.Delete(sample);
+            var moving = w.peer!;
+            w.TransferTab(w.tabs.IndexOf(moving), target, 1);
+            if (w.Dual || target.Dual || target.Current != moving || !moving.Pane!.HasNativeView())
+                throw new InvalidOperationException("Transferring a split partner lost its view");
+            session.ExitAll();
+        }
+        Directory.Delete(child);
+        Directory.Delete(b);
+        Directory.Delete(a);
+        File.Delete(state);
+        File.Delete(state + ".bak");
+        AppTheme.Configure(Preferences.Default.Theme);
+    }
+}

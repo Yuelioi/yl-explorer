@@ -2,7 +2,7 @@ namespace YLExplorer;
 
 internal sealed partial class SettingsDialog
 {
-    private readonly TextBox customPath = new() { AccessibleName = "自定义起始文件夹", Anchor = Across };
+    private readonly TextBox customPath = new() { ForeColor = Ink, BackColor = Canvas, AccessibleName = "自定义起始文件夹", Anchor = Across };
     private ComboBox home = null!;
     private readonly string originalHome;
 
@@ -94,8 +94,8 @@ internal sealed partial class SettingsDialog
 
     private void AppearancePage()
     {
-        Group("标签栏");
-        Choice("标签栏颜色", ["浅色", "深色"], (int)options.Theme, i => options = options with { Theme = (BarTheme)i });
+        Group("主题与标签栏");
+        Choice("应用主题", ["浅色", "深色", "跟随系统"], (int)options.Theme, i => options = options with { Theme = (BarTheme)i });
         int[] sizes = [144, 196, 260];
         Choice("标签最大宽度", ["紧凑", "标准", "宽松"], Array.IndexOf(sizes, options.TabWidth),
             i => options = options with { TabWidth = sizes[i] });

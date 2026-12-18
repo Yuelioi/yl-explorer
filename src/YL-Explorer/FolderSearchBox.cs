@@ -41,6 +41,13 @@ internal sealed class FolderSearchBox : Panel
 
     private bool shortcutsEnabled;
 
+    internal void ApplyTheme()
+    {
+        BackColor = input.BackColor = clear.BackColor = submit.BackColor = AppTheme.Paper;
+        input.ForeColor = clear.ForeColor = submit.ForeColor = AppTheme.Ink;
+        Invalidate();
+    }
+
     internal void ApplyShortcuts(bool enabled)
     {
         shortcutsEnabled = enabled;

@@ -18,7 +18,8 @@ internal sealed partial class ExplorerWindow
         bool hasFile = selectedFile != null;
         ribbon.UpdateButtons(command => command switch
         {
-            FileCommand.ShowTree or FileCommand.ShowPreview or FileCommand.ShowDetails or FileCommand.Bookmarks or FileCommand.Options => true,
+            FileCommand.ShowTree or FileCommand.ShowPreview or FileCommand.ShowDetails => CanShowSidePanes,
+            FileCommand.Bookmarks or FileCommand.Options => true,
             FileCommand.Paste or FileCommand.PasteLink or FileCommand.NewFolder or FileCommand.NewText => writableLocation,
             FileCommand.OpenTab or FileCommand.ShareFolder => count == 1 && !hasFile,
             FileCommand.Share => count > 1 || hasFile,

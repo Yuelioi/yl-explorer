@@ -47,6 +47,15 @@ internal sealed class FolderAddress : Panel
         Controls.AddRange(actions);
     }
 
+    internal void ApplyTheme()
+    {
+        trail.BackColor = editor.BackColor = BackColor = AppTheme.Paper;
+        editor.ForeColor = AppTheme.Ink;
+        shown = null;
+        if (IsHandleCreated) Render();
+        Invalidate();
+    }
+
     internal void SetPath(string path, string displayName)
     {
         if (location == path && label == displayName) { EndEdit(); return; }
@@ -192,7 +201,7 @@ internal sealed class FolderAddress : Panel
                 var button = new NavigationButton(text, tip, arrowButton ? 6 : 0, FontStyle.Regular)
                 {
                     Bounds = new Rectangle(x, 0, width, trail.Height),
-                    ForeColor = arrowButton ? Color.FromArgb(105, 114, 126) : Color.FromArgb(31, 35, 42)
+                    ForeColor = arrowButton ? AppTheme.Muted : AppTheme.Ink
                 };
                 button.Click += (_, _) => run(button, ModifierKeys.HasFlag(Keys.Control));
                 button.MouseUp += (_, e) =>

@@ -84,6 +84,14 @@ internal sealed partial class ExplorerWindow
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == 0x001A && started && !closing && IsHandleCreated) // WM_SETTINGCHANGE
+        {
+            BeginInvoke(() =>
+            {
+                if (!closing && AppTheme.Resolve(Options.Theme) != AppTheme.Current)
+                    foreach (var w in session?.Windows ?? [this]) w.SetPreferences(Options);
+            });
+        }
         const int ncCalcSize = 0x83, ncHitTest = 0x84, positionChanged = 0x47;
         if (m.Msg == ncCalcSize && m.WParam != 0)
         {

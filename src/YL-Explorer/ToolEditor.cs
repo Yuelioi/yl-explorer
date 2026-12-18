@@ -3,6 +3,12 @@ namespace YLExplorer;
 // A command is only a link to a local program. Saving it never executes the program.
 internal sealed class ToolEditor : Form
 {
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        AppTheme.StyleDialog(this);
+    }
+
     private readonly TextBox program = new() { AccessibleName = "程序路径", PlaceholderText = "选择应用程序（.exe）" };
     private readonly TextBox label = new() { AccessibleName = "工具名称", MaxLength = Extensions.MaxName };
     private readonly RadioButton folder = new() { Text = "当前文件夹", AutoSize = true, Checked = true };
@@ -62,7 +68,7 @@ internal sealed class ToolEditor : Form
 
     private void Explain()
     {
-        message.ForeColor = Color.FromArgb(80, 86, 94);
+        message.ForeColor = AppTheme.Muted;
         message.Text = (folder.Checked ? "每次传入当前文件夹的完整路径。" :
             "每个选中项目单独传入一个路径，可一次选择多个。") +
             "\n添加时不会运行程序。每次打开前会请你确认。";

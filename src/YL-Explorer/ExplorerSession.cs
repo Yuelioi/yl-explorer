@@ -15,6 +15,7 @@ internal sealed class ExplorerSession(string path, bool testing = false) : Appli
     internal void Start(string[] args, bool shell)
     {
         var (state, recovered) = Workspace.Read(path);
+        AppTheme.Configure((state.Options ?? Preferences.Default).Theme);
         Favorites.AddRange(state.Favorites);
         RestoreTabs = state.RestoreTabs;
         starting = true;
@@ -45,8 +46,15 @@ internal sealed class ExplorerSession(string path, bool testing = false) : Appli
             if (windows.Count == 0 && !testing) ExitThread();
         };
         Application.AddMessageFilter(form);
+        // Load runs after child handles and DPI metrics are ready, before the
+        // first visible frame. Never expose the default layout while restoring tabs.
+        void Initialize(object? sender, EventArgs e)
+        {
+            form.Load -= Initialize;
+            form.LoadState(args, shell, state, recovered, incoming);
+        }
+        form.Load += Initialize;
         form.Show();
-        form.LoadState(args, shell, state, recovered, incoming);
         return form;
     }
 
@@ -64,7 +72,7 @@ internal sealed class ExplorerSession(string path, bool testing = false) : Appli
             new Point(source.Left + 32, source.Top + 32);
         return Open(state with
         {
-            Tabs = [tab], Selected = 0, RestoreTabs = true, Position = pos with { X = start.X, Y = start.Y, Maximized = false }
+            Tabs = [tab], Selected = 0, Split = null, RestoreTabs = true, Position = pos with { X = start.X, Y = start.Y, Maximized = false }
         }, [], false, false, incoming);
     }
 

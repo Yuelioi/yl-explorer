@@ -32,6 +32,15 @@ internal sealed class PreviewPane : Panel
     internal string DisplayedText => text.Content;
     internal bool HasPicture => picture.Image != null;
 
+    internal void ApplyTheme()
+    {
+        BackColor = AppTheme.Paper;
+        title.BackColor = AppTheme.Surface;
+        ForeColor = AppTheme.Ink;
+        message.ForeColor = AppTheme.Muted;
+        text.ApplyTheme();
+    }
+
     internal PreviewPane()
     {
         BackColor = Color.White;

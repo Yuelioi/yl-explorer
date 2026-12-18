@@ -5,7 +5,7 @@ internal sealed class TabStrip : Panel
     internal static readonly Color Bar = Color.FromArgb(235, 239, 244);
     private static readonly Color Ink = Color.FromArgb(30, 34, 40);
     private Preferences options = Preferences.Default;
-    private bool Dark => options.Theme == BarTheme.Dark;
+    private bool Dark => AppTheme.Dark;
     private Color Inactive => Dark ? Color.FromArgb(24, 33, 48) : Bar;
     private Color ActiveTab => Dark ? Color.FromArgb(77, 93, 118) : Color.White;
     private static readonly Color Hover = Color.FromArgb(245, 248, 251);

@@ -50,6 +50,13 @@ internal sealed partial class BookmarkBar : ToolStrip
 
     private sealed class BookmarkRenderer : ToolStripSystemRenderer
     {
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            if (e.ToolStrip is not BookmarkBar) { base.OnRenderToolStripBorder(e); return; }
+            using var pen = new Pen(AppTheme.Line);
+            e.Graphics.DrawLine(pen, 0, e.ToolStrip.Height - 1, e.ToolStrip.Width, e.ToolStrip.Height - 1);
+        }
+
         protected override void OnRenderButtonBackground(ToolStripItemRenderEventArgs e)
         {
             if (SystemInformation.HighContrast || e.ToolStrip is not BookmarkBar bar ||
@@ -60,7 +67,7 @@ internal sealed partial class BookmarkBar : ToolStrip
             }
             bool active = button.Pressed || button.Checked;
             if (!active && !button.Selected) return;
-            using var brush = new SolidBrush(active ? Color.FromArgb(215, 233, 253) : NavigationButton.Hover);
+            using var brush = new SolidBrush(active ? AppTheme.Selection : NavigationButton.Hover);
             int radius = bar.LogicalToDeviceUnits(4);
             var state = e.Graphics.Save();
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
@@ -100,7 +107,7 @@ internal sealed partial class BookmarkBar : ToolStrip
                     ? $"拖入标签页或文件夹，按 {Options.Hint(TabAction.SaveBookmark)} 添加书签，右键新建分组"
                     : "拖入标签页或文件夹添加书签，右键新建分组")
                 {
-                    Margin = new Padding(6, 0, 0, 0), ForeColor = Color.FromArgb(71, 91, 116)
+                    Margin = new Padding(6, 0, 0, 0), ForeColor = AppTheme.Muted
                 });
             foreach (var entry in Root.Children)
             {
@@ -472,6 +479,12 @@ internal sealed partial class BookmarkBar : ToolStrip
 
     private sealed class BookmarkEditor : Form
     {
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            AppTheme.StyleDialog(this);
+        }
+
         private readonly TextBox folderPath = new() { Dock = DockStyle.Fill, AccessibleName = "文件夹路径" };
         public string Folder => Path.TrimEndingDirectorySeparator(folderPath.Text.Trim().Trim('"'));
         private readonly TextBox label = new() { Dock = DockStyle.Fill };
@@ -526,7 +539,7 @@ internal sealed partial class BookmarkBar : ToolStrip
                     if (node == parent) groupName.SelectedIndex = index;
                 }
                 fields.Controls.Add(groupName, 1, 2);
-                var help = new Label { AutoSize = true, Text = "选择「书签栏」可将书签移回顶层。", ForeColor = SystemColors.GrayText };
+                var help = new Label { AutoSize = true, Text = "选择「书签栏」可将书签移回顶层。", ForeColor = AppTheme.Muted };
                 fields.Controls.Add(help, 1, 3);
             }
 

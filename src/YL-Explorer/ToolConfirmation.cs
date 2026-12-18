@@ -4,6 +4,12 @@ namespace YLExplorer;
 
 internal sealed class ToolConfirmation : Form
 {
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        AppTheme.StyleDialog(this);
+    }
+
     internal ToolConfirmation(Extensions.Command command, ProcessStartInfo start)
     {
         Text = "运行外部工具";

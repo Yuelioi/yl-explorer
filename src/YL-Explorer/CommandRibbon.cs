@@ -13,10 +13,10 @@ internal sealed class CommandRibbon : Panel
     private record Item(FileCommand Command, string Label, string Icon, string Group, string? Hint = null, int Rows = 1, string? AppKey = null);
     private readonly record struct Heading(string Text, int Left, int Right);
     private static readonly Color Blue = Color.FromArgb(0, 104, 183);
-    private static readonly Color Ink = Color.FromArgb(35, 39, 45);
-    private static readonly Color Line = Color.FromArgb(216, 218, 221);
-    private static readonly Color Surface = Color.FromArgb(247, 248, 250);
-    private static readonly Color Accent = Color.FromArgb(223, 237, 255);
+    private static Color Ink => AppTheme.Ink;
+    private static Color Line => AppTheme.Line;
+    private static Color Surface => AppTheme.Surface;
+    private static Color Accent => AppTheme.Selection;
     private readonly Button[] tabs;
     private readonly Button collapse, more;
     private readonly List<Heading> headings = [];
@@ -87,6 +87,19 @@ internal sealed class CommandRibbon : Panel
             new(FileCommand.Options, "选项", "\uE713", "显示", "打开 Windows 文件夹选项，可设置扩展名和隐藏项目")
         ]
     ];
+
+    internal void ApplyTheme()
+    {
+        BackColor = Surface;
+        foreach (var b in tabs.Skip(1).Append(collapse).Append(more))
+        {
+            b.BackColor = AppTheme.Paper;
+            b.ForeColor = Ink;
+            b.FlatAppearance.MouseOverBackColor = Accent;
+        }
+        PerformLayout();
+        Invalidate(true);
+    }
 
     internal CommandRibbon()
     {
@@ -214,7 +227,7 @@ internal sealed class CommandRibbon : Panel
                 tabs[i].Bounds = new Rectangle(i * w, 0, w, top - 1);
                 if (i == 0) continue;
                 bool selected = i == activePage + 1 && !Collapsed;
-                tabs[i].BackColor = selected ? Surface : Color.White;
+                tabs[i].BackColor = selected ? Surface : AppTheme.Paper;
                 tabs[i].ForeColor = Ink;
             }
             collapse.Bounds = new Rectangle(Width - Px(32), 0, Px(32), top - 1);
@@ -269,7 +282,8 @@ internal sealed class CommandRibbon : Panel
         base.OnPaint(e);
         var g = e.Graphics;
         int top = Px(HeaderHeight);
-        g.FillRectangle(Brushes.White, 0, 0, Width, top);
+        using var paper = new SolidBrush(AppTheme.Paper);
+        g.FillRectangle(paper, 0, 0, Width, top);
         using var line = new Pen(Line);
         g.DrawLine(line, 0, top - 1, Width, top - 1);
         if (Collapsed) return;
@@ -281,7 +295,7 @@ internal sealed class CommandRibbon : Panel
         {
             if (h.Left > Px(5)) g.DrawLine(line, h.Left - Px(5), top + Px(6), h.Left - Px(5), Height - Px(5));
             TextRenderer.DrawText(g, h.Text, smallFont, new Rectangle(h.Left, Height - Px(21), h.Right - h.Left, Px(20)),
-                Color.FromArgb(89, 93, 99), TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
+                AppTheme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
         }
     }
 
@@ -347,7 +361,7 @@ internal sealed class CommandRibbon : Panel
         protected override void OnPaint(PaintEventArgs e)
         {
             bool hot = hovered && Enabled;
-            e.Graphics.Clear(Checked || hot ? (hot && MouseButtons == MouseButtons.Left ? Color.FromArgb(199, 224, 254) : Accent) : Surface);
+            e.Graphics.Clear(Checked || hot ? (hot && MouseButtons == MouseButtons.Left ? AppTheme.Hover : Accent) : Surface);
             var color = Item.Command switch
             {
                 FileCommand.Delete => Color.FromArgb(199, 54, 54),
@@ -361,7 +375,7 @@ internal sealed class CommandRibbon : Panel
             int upper = Height * 3 / 5, pad = LogicalToDeviceUnits(24);
             var picture = compact ? new Rectangle(0, 0, pad, Height) : new Rectangle(0, 0, Width, upper);
             var label = compact ? new Rectangle(pad, 0, Width - pad, Height) : new Rectangle(0, upper - 1, Width, Height - upper);
-            TextRenderer.DrawText(e.Graphics, Item.Icon, icon, picture, Enabled ? color : Color.FromArgb(154, 169, 185), flags);
+            TextRenderer.DrawText(e.Graphics, Item.Icon, icon, picture, Enabled ? (AppTheme.Dark ? ControlPaint.Light(color, 0.55f) : color) : Color.FromArgb(144, 150, 158), flags);
             if (compact) flags &= ~TextFormatFlags.HorizontalCenter;
             TextRenderer.DrawText(e.Graphics, Item.Label, Font, label, Enabled ? Ink : Color.FromArgb(128, 133, 139), flags);
             if (Checked) ControlPaint.DrawBorder(e.Graphics, ClientRectangle, Color.FromArgb(155, 198, 247), ButtonBorderStyle.Solid);

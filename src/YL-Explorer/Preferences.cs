@@ -2,8 +2,8 @@ namespace YLExplorer;
 
 internal enum NewTabLocation { Home, Current, Computer, Desktop }
 internal enum LastTabAction { CloseWindow, ReturnHome }
-internal enum TabAction { New, Duplicate, Close, Reopen, NewWindow, CloseWindow, Next, Previous, SaveBookmark, ManageBookmarks }
-internal enum BarTheme { Light, Dark }
+internal enum TabAction { New, Duplicate, Close, Reopen, NewWindow, CloseWindow, Next, Previous, SaveBookmark, ManageBookmarks, Split, OtherPane }
+internal enum BarTheme { Light, Dark, System }
 
 internal sealed record Preferences
 {
@@ -23,7 +23,7 @@ internal sealed record Preferences
     public bool ExpandComputer { get; init; } = true;
     public bool ConfirmClose { get; init; }
     public int TabWidth { get; init; } = 196;
-    public BarTheme Theme { get; init; }
+    public BarTheme Theme { get; init; } = BarTheme.System;
     public bool ShortcutsEnabled { get; init; } = true;
     public Dictionary<TabAction, Keys> Shortcuts { get; init; } = [];
 
@@ -59,7 +59,9 @@ internal static class KeyMap
             [TabAction.Next] = ("下一个标签", Keys.Control | Keys.PageDown),
             [TabAction.Previous] = ("上一个标签", Keys.Control | Keys.PageUp),
             [TabAction.SaveBookmark] = ("添加或移除书签", Keys.Control | Keys.D),
-            [TabAction.ManageBookmarks] = ("管理书签", Keys.Control | Keys.Shift | Keys.O)
+            [TabAction.ManageBookmarks] = ("管理书签", Keys.Control | Keys.Shift | Keys.O),
+            [TabAction.Split] = ("切换双栏", Keys.F9),
+            [TabAction.OtherPane] = ("切换左右栏", Keys.F6)
         };
 
     private static readonly Keys[] Reserved =
@@ -77,9 +79,9 @@ internal static class KeyMap
         if (keys == Keys.None) return null;
         var key = keys & Keys.KeyCode;
         var mods = keys & Keys.Modifiers;
-        if (mods is not (Keys.Control or Keys.Alt or (Keys.Control | Keys.Shift) or (Keys.Alt | Keys.Shift))
-            || key is not (>= Keys.A and <= Keys.Z or Keys.PageDown or Keys.PageUp))
-            return "请用 Ctrl 或 Alt 搭配字母、Page Up 或 Page Down，可加 Shift。";
+        if (keys is not (Keys.F6 or Keys.F9) && (mods is not (Keys.Control or Keys.Alt or (Keys.Control | Keys.Shift) or (Keys.Alt | Keys.Shift))
+            || key is not (>= Keys.A and <= Keys.Z or Keys.PageDown or Keys.PageUp)))
+            return "请按 F6、F9，或用 Ctrl 或 Alt 搭配字母、Page Up 或 Page Down。";
         if (Reserved.Contains(keys)) return $"{Format(keys)} 已用于其他操作。";
         foreach (var (action, value) in Commands)
             if (action != changed && options.Binding(action) == keys)
@@ -94,6 +96,7 @@ internal static class KeyMap
     internal static string Format(Keys value)
     {
         if (value == Keys.None) return "";
+        if (value is Keys.F6 or Keys.F9) return value.ToString();
         string key = (value & Keys.KeyCode) switch
         {
             Keys.PageDown => "PgDn", Keys.PageUp => "PgUp", var other => other.ToString()

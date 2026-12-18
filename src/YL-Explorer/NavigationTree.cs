@@ -25,7 +25,7 @@ internal sealed class NavigationTree : Panel
             tabStop = 0x20000, autoScroll = 0x100000, fadeArrows = 0x200000;
         tree.Initialize(Handle, in bounds, expandos | fullRow | springExpand | keepSelection | tabStop | autoScroll | fadeArrows);
         ((IOleWindow)tree).GetWindow(out window);
-        tree.SetTheme("Explorer");
+        ApplyTheme();
         SetRowHeight();
         const uint folders = 0x20, navigation = 0x1000, hiddenRoot = 1, expanded = 2;
         Marshal.ThrowExceptionForHR(ShellItems.SHCreateItemFromParsingName(QuickAccess, 0, typeof(IShellItem).GUID, out var quick));
@@ -71,6 +71,17 @@ internal sealed class NavigationTree : Panel
         if (window == 0) return;
         var b = TreeBounds();
         MoveWindow(window, b.Left, b.Top, b.Right - b.Left, b.Bottom - b.Top, true);
+    }
+
+    internal void ApplyTheme()
+    {
+        BackColor = AppTheme.Paper;
+        if (tree == null || window == 0) return;
+        tree.SetTheme(AppTheme.Dark ? "DarkMode_Explorer" : "Explorer");
+        var rows = FindWindowEx(window, 0, "SysTreeView32", null);
+        if (rows == 0) return;
+        SendMessage(rows, 0x111D, 0, AppTheme.Dark ? ColorTranslator.ToWin32(AppTheme.Paper) : -1); // TVM_SETBKCOLOR
+        SendMessage(rows, 0x111E, 0, AppTheme.Dark ? ColorTranslator.ToWin32(AppTheme.Ink) : -1); // TVM_SETTEXTCOLOR
     }
 
     private void SetRowHeight()

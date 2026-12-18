@@ -84,7 +84,8 @@ internal sealed partial class ExplorerWindow
 
     private void FinishTransfer(FolderTab tab)
     {
-        var active = Current;
+        using var update = Dual && (tab == peer || tab == Current) ? BeginSplitUpdate() : null;
+        var active = BeforeRemoval(tab);
         int index = tabs.IndexOf(tab);
         tabs.RemoveAt(index);
         if (tabs.Count == 0) { Close(); return; }
@@ -96,17 +97,36 @@ internal sealed partial class ExplorerWindow
     {
         if ((uint)index >= tabs.Count) return;
         var keep = tabs[index];
-        for (int i = tabs.Count - 1; i >= (rightOnly ? index + 1 : 0); --i)
+        var removing = tabs.Skip(rightOnly ? index + 1 : 0)
+            .Where(t => t != keep && !t.Pinned).Reverse().ToArray();
+        if (removing.Length == 0) return;
+        var active = Current!;
+        bool closeActive = removing.Contains(active);
+        bool closePeer = peer != null && removing.Contains(peer);
+        bool collapse = Dual && (closeActive || closePeer);
+        using var update = collapse ? BeginSplitUpdate() : null;
+        if (collapse)
         {
-            var old = tabs[i];
-            if (old == keep || old.Pinned) continue;
+            if (closeActive != closePeer) keep = closeActive ? peer! : active;
+            CollapseSplit();
+        }
+        foreach (var old in removing)
+        {
             if (Workspace.ValidLocation(old.Location))
             {
                 if (closed.Count >= Workspace.MaxTabs) TrimClosed();
                 closed.Push(new SavedTab(old.Location, false, old.SearchQuery));
             }
-            tabs.RemoveAt(i);
+            tabs.Remove(old);
             old.Pane?.Dispose();
+        }
+        if (Dual)
+        {
+            // Both live views survived. Preserve their focus, selection and edit controls.
+            selected = tabs.IndexOf(active);
+            RedrawTabs();
+            QueueSave();
+            return;
         }
         selected = -1;
         foreach (var other in tabs) if (other != keep) other.Pane?.Hide();

@@ -4,6 +4,7 @@ internal sealed partial class SettingsDialog
 {
     private readonly ListView tools = new()
     {
+        BackColor = AppTheme.Paper, ForeColor = Ink,
         View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false,
         BorderStyle = BorderStyle.None, HeaderStyle = ColumnHeaderStyle.Nonclickable, ShowItemToolTips = true,
         AccessibleName = "外部工具", Anchor = Stretch

@@ -3,10 +3,10 @@ namespace YLExplorer;
 // Small glyphs and compact text should not shrink the clickable area of a command.
 internal sealed class NavigationButton : Button
 {
-    internal static readonly Color Ink = Color.FromArgb(77, 87, 99);
-    internal static readonly Color Border = Color.FromArgb(205, 210, 217);
-    internal static readonly Color Hover = Color.FromArgb(234, 242, 252);
-    private static readonly Color Pressed = Color.FromArgb(204, 226, 248);
+    internal static Color Ink => AppTheme.Dark ? AppTheme.Ink : Color.FromArgb(77, 87, 99);
+    internal static Color Border => AppTheme.Dark ? AppTheme.Line : Color.FromArgb(205, 210, 217);
+    internal static Color Hover => AppTheme.Hover;
+    private static Color Pressed => AppTheme.Dark ? AppTheme.Selection : Color.FromArgb(204, 226, 248);
     private bool hot;
     private readonly float glyphPoints;
     private readonly FontStyle glyphStyle;
@@ -29,7 +29,7 @@ internal sealed class NavigationButton : Button
         this.glyphPoints = glyphPoints;
         this.glyphStyle = glyphStyle;
         ForeColor = Ink;
-        BackColor = Color.White;
+        BackColor = AppTheme.Paper;
         Cursor = Cursors.Default;
         Margin = Padding.Empty;
         FlatStyle = FlatStyle.Flat;
@@ -71,7 +71,7 @@ internal sealed class NavigationButton : Button
         }
         else
         {
-            var color = Enabled ? (active ? SystemColors.Highlight : ForeColor) : Color.FromArgb(185, 192, 201);
+            var color = Enabled ? (active ? AppTheme.Accent : ForeColor) : AppTheme.Dark ? Color.Gray : Color.FromArgb(185, 192, 201);
             TextRenderer.DrawText(e.Graphics, Text, DisplayFont(), ClientRectangle, color,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);

@@ -35,7 +35,7 @@ internal sealed partial class ExplorerWindow
         private readonly Font heading = new("Microsoft YaHei UI", 11.5f, FontStyle.Bold);
         private readonly Font symbol = new("Segoe MDL2 Assets", 12f);
         private static readonly Color Accent = Color.FromArgb(16, 93, 197);
-        private static readonly Color Ink = Color.FromArgb(24, 39, 61);
+        private static Color Ink => AppTheme.Ink;
         private int tip;
         internal int Step { get; private set; }
 
@@ -44,28 +44,28 @@ internal sealed partial class ExplorerWindow
             this.window = window;
             AccessibleRole = AccessibleRole.Grouping;
             DoubleBuffered = true;
-            BackColor = Color.White;
+            BackColor = AppTheme.Paper;
             ForeColor = Ink;
             title = new Label { Font = heading, TextAlign = ContentAlignment.MiddleLeft };
-            body = new Label { ForeColor = Color.FromArgb(57, 75, 98), UseMnemonic = false };
-            counter = new Label { ForeColor = Accent, TextAlign = ContentAlignment.MiddleRight };
+            body = new Label { ForeColor = AppTheme.Muted, UseMnemonic = false };
+            counter = new Label { ForeColor = AppTheme.Accent, TextAlign = ContentAlignment.MiddleRight };
             Controls.AddRange([title, body, counter]);
             next = ActionButton("下一步", Advance);
             next.BackColor = Accent;
             next.ForeColor = Color.White;
             previous = ActionButton("上一步", () => ShowStep(Step - 1));
             skip = ActionButton("跳过", window.EndGuide);
-            skip.ForeColor = Color.FromArgb(83, 99, 120);
+            skip.ForeColor = AppTheme.Muted;
             window.ClientSizeChanged += Reposition;
             window.strip.NewTabButton.LocationChanged += Reposition;
-            window.star.LocationChanged += Reposition;
+            window.primaryBar.Star.LocationChanged += Reposition;
             window.bookmarks.LocationChanged += Reposition;
         }
 
         private Button ActionButton(string text, Action run)
         {
             var button = new Button { Text = text, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
-                BackColor = Color.White, ForeColor = Ink, UseVisualStyleBackColor = false };
+                BackColor = AppTheme.Paper, ForeColor = Ink, UseVisualStyleBackColor = false };
             button.FlatAppearance.BorderSize = 0;
             button.Click += (_, _) => run();
             Controls.Add(button);
@@ -179,7 +179,7 @@ internal sealed partial class ExplorerWindow
             {
                 window.ClientSizeChanged -= Reposition;
                 window.strip.NewTabButton.LocationChanged -= Reposition;
-                window.star.LocationChanged -= Reposition;
+                window.primaryBar.Star.LocationChanged -= Reposition;
                 window.bookmarks.LocationChanged -= Reposition;
                 heading.Dispose();
                 symbol.Dispose();

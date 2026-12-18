@@ -9,7 +9,7 @@
     <AssemblyName>YL-Explorer</AssemblyName>
     <RootNamespace>YLExplorer</RootNamespace>
     <Company>Yueli</Company>
-    <Version>0.7.1</Version>
+    <Version>0.8.0</Version>
     <Product>YL-Explorer</Product>
     <Description>月离文件管理器 · 带标签页的 Windows 文件管理器</Description>
     <ApplicationIcon>app.ico</ApplicationIcon>

@@ -12,6 +12,13 @@ internal sealed partial class TextPreview : UserControl
         Font = new Font("Consolas", 10.5F), AccessibleName = "文件内容"
     };
 
+    internal void ApplyTheme()
+    {
+        BackColor = AppTheme.Surface;
+        editor.BackColor = AppTheme.Paper;
+        editor.ForeColor = AppTheme.Ink;
+    }
+
     public TextPreview()
     {
         BackColor = Color.FromArgb(247, 249, 252);
@@ -54,7 +61,7 @@ internal sealed partial class TextPreview : UserControl
                 editor.Top + editor.GetPositionFromCharIndex(index).Y;
             TextRenderer.DrawText(e.Graphics, (i + 1).ToString(), numbers,
                 new Rectangle(0, y, Padding.Left - LogicalToDeviceUnits(8), Math.Max(1, next - y)),
-                Color.FromArgb(104, 125, 149), TextFormatFlags.Right | TextFormatFlags.SingleLine |
+                AppTheme.Muted, TextFormatFlags.Right | TextFormatFlags.SingleLine |
                 TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
             y = next;
         }
@@ -66,7 +73,9 @@ internal sealed partial class TextPreview : UserControl
 
     internal static string Format(string text, bool highlight, CancellationToken token)
     {
-        var rtf = new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Consolas;}}{\colortbl ;\red32\green46\blue64;\red16\green83\blue187;\red27\green128\blue76;\red167\green57\blue43;}\f0\fs21\cf1 ");
+        var rtf = new StringBuilder(AppTheme.Dark
+            ? @"{\rtf1\ansi\deff0{\fonttbl{\f0 Consolas;}}{\colortbl ;\red230\green234\blue240;\red120\green190\blue255;\red134\green210\blue159;\red247\green164\blue139;}\f0\fs21\cf1 "
+            : @"{\rtf1\ansi\deff0{\fonttbl{\f0 Consolas;}}{\colortbl ;\red32\green46\blue64;\red16\green83\blue187;\red27\green128\blue76;\red167\green57\blue43;}\f0\fs21\cf1 ");
         void Append(ReadOnlySpan<char> span)
         {
             foreach (char c in span)

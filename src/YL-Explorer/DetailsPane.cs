@@ -19,6 +19,13 @@ internal sealed class DetailsPane : Panel
     private readonly Panel inset = new() { Dock = DockStyle.Fill, Padding = new Padding(14, 12, 14, 8) };
     private int version;
 
+    internal void ApplyTheme()
+    {
+        BackColor = body.BackColor = AppTheme.Paper;
+        title.BackColor = AppTheme.Surface;
+        ForeColor = body.ForeColor = AppTheme.Ink;
+    }
+
     internal DetailsPane()
     {
         BackColor = Color.White;

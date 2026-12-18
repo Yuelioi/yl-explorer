@@ -2,6 +2,12 @@ namespace YLExplorer;
 
 internal sealed class BookmarkManager : Form
 {
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        AppTheme.StyleDialog(this);
+    }
+
     private readonly BookmarkBar bar;
     private BookmarkTree Tree => bar.Tree;
     private readonly TreeView groups = new()
@@ -289,12 +295,12 @@ internal sealed class BookmarkManager : Form
         {
             if (hoverRow != null) hoverRow.BackColor = Color.Empty;
             hoverRow = row;
-            if (row != null) row.BackColor = Color.FromArgb(195, 226, 255);
+            if (row != null) row.BackColor = AppTheme.Selection;
         }
         if (hover == node) return;
         if (hover != null) hover.BackColor = Color.Empty;
         hover = node;
-        if (hover != null) hover.BackColor = Color.FromArgb(195, 226, 255);
+        if (hover != null) hover.BackColor = AppTheme.Selection;
     }
 
     private (Favorite? Target, int? Slot) Destination(object? sender, DragEventArgs e)

@@ -17,6 +17,9 @@ internal sealed partial class ExplorerWindow
             if (Options.Binding(action) != keys) continue;
             switch (action)
             {
+                case TabAction.Split: ToggleSplit(); break;
+                case TabAction.OtherPane when !Dual: return false;
+                case TabAction.OtherPane: ActivateSide(!rightActive, true); break;
                 case TabAction.New: NewTab(); break;
                 case TabAction.NewWindow: NewWindow(); break;
                 case TabAction.Duplicate when Current is { } tab: OpenTab(tab.Location, false, query: tab.SearchQuery); break;
@@ -45,24 +48,50 @@ internal sealed partial class ExplorerWindow
         if (dialog.GuideRequested) StartGuide();
     }
 
+    private void ApplyPalette()
+    {
+        ForeColor = AppTheme.Ink;
+        header.BackColor = layout.BackColor = left.BackColor = right.BackColor =
+            bookmarks.BackColor = AppTheme.Paper;
+        columns.BackColor = AppTheme.Dark ? Color.FromArgb(46, 50, 56) : Color.FromArgb(235, 239, 244);
+        bookmarks.ForeColor = AppTheme.Ink;
+        if (status.Owner != null) status.Owner.BackColor = AppTheme.Surface;
+        status.ForeColor = AppTheme.Ink;
+        preview.ApplyTheme();
+        details.ApplyTheme();
+        ribbon.ApplyTheme();
+        Invalidate(true);
+    }
+
+    private AppTheme.Mode? paintedTheme;
+
     private void SetPreferences(Preferences value)
     {
         if (Options.ExpandComputer != value.ExpandComputer) navigation.ExpandComputer(value.ExpandComputer);
         Options = value;
+        if (AppTheme.Resolve(value.Theme) != AppTheme.Current) AppTheme.Configure(value.Theme);
+        bool themeChanged = paintedTheme != AppTheme.Current;
+        if (themeChanged)
+        {
+            paintedTheme = AppTheme.Current;
+            navigation.ApplyTheme();
+            foreach (var tab in tabs)
+                if (tab.Pane != null)
+                {
+                    tab.Pane.BackColor = AppTheme.Paper;
+                    AppTheme.RefreshShell(tab.Pane);
+                }
+        }
         strip.Apply(value);
         ribbon.ApplyShortcuts(value.ShortcutsEnabled);
-        crumbs.ApplyShortcuts(value.ShortcutsEnabled);
-        find.ApplyShortcuts(value.ShortcutsEnabled);
-        void Hint(Button button, string name, string keys) =>
-            tips.SetToolTip(button, button.AccessibleName = value.WithHint(name, keys));
-        Hint(back, "后退", "Alt+←");
-        Hint(forward, "前进", "Alt+→");
-        Hint(up, "上一级", "Alt+↑");
-        Hint(refresh, "刷新", "F5");
+        primaryBar.Apply(value);
+        secondaryBar.Apply(value);
+        ApplyPalette();
+        MarkActive();
         SetPaneState(navigationToggle, !left.Panel1Collapsed, value.WithHint("导航窗格", "Alt+N"));
         SetPaneState(previewToggle, PreviewVisible, value.WithHint("预览窗格", "Alt+P"));
         BackColor = strip.BackColor;
-        bool dark = value.Theme == BarTheme.Dark;
+        bool dark = AppTheme.Dark;
         minimize.ForeColor = maximize.ForeColor = closeWindow.ForeColor = dark ? Color.White : ForeColor;
         minimize.FlatAppearance.MouseOverBackColor = maximize.FlatAppearance.MouseOverBackColor =
             dark ? Color.FromArgb(55, 71, 94) : CaptionHover;
@@ -71,6 +100,9 @@ internal sealed partial class ExplorerWindow
         bookmarks.Options = value;
         SyncStar();
         if (started) bookmarks.RefreshItems();
+        // Text previews embed a colour table. Replace pending reads and existing
+        // content in every affected window, including those behind Settings.
+        if (started && themeChanged) RefreshPreview();
     }
 
     private void ApplyPreferences(Preferences options, WindowOptions view)

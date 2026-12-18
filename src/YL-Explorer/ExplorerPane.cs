@@ -27,7 +27,20 @@ internal sealed partial class ExplorerPane(bool persistView = true) : Panel
     public event Action? SelectionChanged;
     public event Action<string>? NavigationFailed;
 
-    private NativeRect BoundsForBrowser() => new(0, 0, ClientSize.Width, ClientSize.Height);
+    // A new ExplorerBrowser paints white before DirectUI has processed the first
+    // navigation. Keep its real layout size outside the dark panel's clip until
+    // Windows has processed the pending paint messages.
+    private bool awaitingFirstView;
+    private NativeRect BoundsForBrowser() => awaitingFirstView
+        ? new(-ClientSize.Width, 0, 0, ClientSize.Height)
+        : new(0, 0, ClientSize.Width, ClientSize.Height);
+
+    private void RevealFirstView(object? sender, EventArgs e)
+    {
+        Application.Idle -= RevealFirstView;
+        awaitingFirstView = false;
+        if (initialized && browser != null) _ = browser.SetRect(0, BoundsForBrowser());
+    }
 
     private void InitializeBrowser()
     {
@@ -36,6 +49,7 @@ internal sealed partial class ExplorerPane(bool persistView = true) : Panel
         browser = (IExplorerBrowser)Activator.CreateInstance(type)!;
         try
         {
+            awaitingFirstView = AppTheme.Dark && Visible;
             var bounds = BoundsForBrowser();
             Check(((IObjectWithSite)browser).SetSite(new BrowserSite(() => SelectionChanged?.Invoke())));
             sited = true;
@@ -131,12 +145,17 @@ internal sealed partial class ExplorerPane(bool persistView = true) : Panel
         pendingSearch = null;
         FolderPath = Results?.Scope ?? NameOf(id, ShellItems.ParsingName);
         DisplayName = NameOf(id, 0) ?? FolderPath ?? "文件夹";
+        if (awaitingFirstView)
+        {
+            Application.Idle -= RevealFirstView;
+            Application.Idle += RevealFirstView;
+        }
         FolderChanged?.Invoke();
     }
 
     public bool HasNativeView()
     {
-        if (browser == null) return false;
+        if (browser == null || awaitingFirstView) return false;
         int hr = browser.GetCurrentView(in ShellViewInterface, out nint view);
         if (view == 0) return false;
         Marshal.Release(view);
@@ -188,6 +207,8 @@ internal sealed partial class ExplorerPane(bool persistView = true) : Panel
 
     private void ReleaseBrowser()
     {
+        if (awaitingFirstView) Application.Idle -= RevealFirstView;
+        awaitingFirstView = false;
         var old = browser;
         if (old == null) return;
         browser = null;

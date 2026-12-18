@@ -11,8 +11,11 @@ internal sealed partial class SettingsDialog : Form
         ("常规", "\uE713"), ("系统集成", "\uE7F8"), ("标签页", "\uE78B"), ("外观", "\uE790"),
         ("导航与鼠标", "\uE962"), ("快捷键", "\uE765"), ("扩展", "\uE74C"), ("关于", "\uE946")
     ];
-    private static readonly Color Accent = Color.FromArgb(16, 93, 197), Ink = Color.FromArgb(24, 39, 61),
-        Muted = Color.FromArgb(83, 99, 120), Canvas = Color.FromArgb(244, 247, 251);
+    private static Color Accent => AppTheme.Accent;
+    private static Color Ink => AppTheme.Ink;
+    private static Color Muted => AppTheme.Muted;
+    private static Color Canvas => AppTheme.Dark ? Color.FromArgb(24, 26, 30) : Color.FromArgb(244, 247, 251);
+    private static readonly Color Primary = Color.FromArgb(16, 93, 197);
     private readonly Font bold = new("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
     private readonly Font titleFont = new("Microsoft YaHei UI", 16f, FontStyle.Bold);
     private readonly Font glyph = new("Segoe MDL2 Assets", 13f);
@@ -20,7 +23,7 @@ internal sealed partial class SettingsDialog : Form
     private readonly ListBox navigation = new()
     {
         DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 43, IntegralHeight = false,
-        BorderStyle = BorderStyle.None, AccessibleName = "设置分类", BackColor = Color.White
+        BorderStyle = BorderStyle.None, AccessibleName = "设置分类", BackColor = AppTheme.Paper
     };
     private readonly Panel[] pages = new Panel[Sections.Length];
     private readonly Label heading, footer;
@@ -55,6 +58,7 @@ internal sealed partial class SettingsDialog : Form
         ClientSize = new Size(Width96, Height96);
         MinimumSize = new Size(800, 446);
         Font = new Font("Microsoft YaHei UI", 9.5f);
+        HandleCreated += (_, _) => AppTheme.StyleCaption(this);
         Text = "设置 · YL-Explorer";
         Icon = badge;
         BackColor = Canvas;
@@ -63,7 +67,7 @@ internal sealed partial class SettingsDialog : Form
         MinimizeBox = false;
         ShowInTaskbar = false;
 
-        var side = new Panel { Bounds = new(0, 0, Rail, Height96), BackColor = Color.White };
+        var side = new Panel { Bounds = new(0, 0, Rail, Height96), BackColor = AppTheme.Paper };
         if (badge != null)
             side.Controls.Add(new PictureBox { Bounds = new(17, 21, 30, 30), Image = badge.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom });
         Caption(side, "月离文件管理器", 56, 16, 130, 40, bold);
@@ -107,7 +111,7 @@ internal sealed partial class SettingsDialog : Form
             GuideRequested = true;
             DialogResult = DialogResult.OK;
         });
-        var actions = new Panel { Bounds = new(Rail, Height96 - 64, Body, 64), BackColor = Color.White };
+        var actions = new Panel { Bounds = new(Rail, Height96 - 64, Body, 64), BackColor = AppTheme.Paper };
         footer = Caption(actions, "", Gap, 4, Body - 243, 56, color: Muted);
         footer.Anchor = Across;
         var cancel = ActionButton(actions, "取消", Body - 114, 15, 88, () => DialogResult = DialogResult.Cancel);
@@ -147,10 +151,11 @@ internal sealed partial class SettingsDialog : Form
         bool selected = (e.State & DrawItemState.Selected) != 0;
         var rect = e.Bounds;
         int P(int n) => LogicalToDeviceUnits(n);
-        e.Graphics.FillRectangle(Brushes.White, rect);
+        using var paper = new SolidBrush(AppTheme.Paper);
+        e.Graphics.FillRectangle(paper, rect);
         if (selected)
         {
-            using var palette = new SolidBrush(Color.FromArgb(228, 239, 254));
+            using var palette = new SolidBrush(AppTheme.Selection);
             using var accent = new SolidBrush(Accent);
             e.Graphics.FillRectangle(palette, 0, rect.Top + P(2), rect.Width, rect.Height - P(4));
             e.Graphics.FillRectangle(accent, 0, rect.Top + P(11), P(3), rect.Height - P(22));
@@ -188,7 +193,7 @@ internal sealed partial class SettingsDialog : Form
     private Panel Row(int height = 54, int before = 1)
     {
         if (y > 0) y += before;
-        var row = new Panel { Bounds = new(Gap, y, Body - 2 * Gap, height), Anchor = Across, BackColor = Color.White };
+        var row = new Panel { Bounds = new(Gap, y, Body - 2 * Gap, height), Anchor = Across, BackColor = AppTheme.Paper };
         stack.Controls.Add(row);
         y += height;
         return row;
@@ -214,14 +219,14 @@ internal sealed partial class SettingsDialog : Form
     {
         var b = new Button { Text = label, Bounds = new(x, top, width, 33), AccessibleName = label,
             Anchor = AnchorStyles.Right | AnchorStyles.Top, FlatStyle = FlatStyle.Flat, UseMnemonic = false,
-            ForeColor = primary ? Color.White : Ink, BackColor = primary ? Accent : Color.White };
-        b.FlatAppearance.BorderColor = primary ? Accent : Color.FromArgb(195, 205, 220);
+            ForeColor = primary ? Color.White : Ink, BackColor = primary ? Primary : AppTheme.Paper };
+        b.FlatAppearance.BorderColor = primary ? Primary : AppTheme.Line;
         b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(10, 75, 163) : Canvas;
-        b.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(8, 59, 132) : Color.FromArgb(222, 235, 252);
+        b.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(8, 59, 132) : AppTheme.Selection;
         if (primary) b.EnabledChanged += (_, _) =>
         {
-            b.BackColor = b.Enabled ? Accent : Canvas;
-            b.FlatAppearance.BorderColor = b.Enabled ? Accent : Color.FromArgb(195, 205, 220);
+            b.BackColor = b.Enabled ? Primary : Canvas;
+            b.FlatAppearance.BorderColor = b.Enabled ? Primary : Color.FromArgb(195, 205, 220);
         };
         if (action != null) b.Click += (_, _) => action();
         owner.Controls.Add(b);
@@ -262,7 +267,7 @@ internal sealed partial class SettingsDialog : Form
             shape.AddArc(track.Left, track.Top, track.Height, track.Height, 90, 180);
             shape.AddArc(track.Right - track.Height, track.Top, track.Height, track.Height, -90, 180);
             shape.CloseFigure();
-            using var fill = new SolidBrush(Checked ? Accent : Color.FromArgb(138, 150, 166));
+            using var fill = new SolidBrush(Checked ? Primary : Color.FromArgb(138, 150, 166));
             g.FillPath(fill, shape);
             g.FillEllipse(Brushes.White, Checked ? track.Right - P(19) : track.Left + P(3), top + P(3), P(16), P(16));
             const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;

@@ -10,10 +10,10 @@
 
 适用于 **Windows 10 及以上 x64**。在 Releases 中选择一个轻量版程序即可。
 
-| 想怎么使用 | 0.6.5 文件名 | 说明 |
+| 想怎么使用 | 0.6.6 文件名 | 说明 |
 | --- | --- | --- |
-| 先试用 | `YL-Explorer-0.6.5-win-x64-lite.exe` | 单文件便携版，双击运行 |
-| 安装到当前账户 | `YL-Explorer-0.6.5-win-x64-lite-setup.exe` | 提供开始菜单快捷方式和卸载入口 |
+| 先试用 | `YL-Explorer-0.6.6-win-x64-lite.exe` | 单文件便携版，双击运行 |
+| 安装到当前账户 | `YL-Explorer-0.6.6-win-x64-lite-setup.exe` | 提供开始菜单快捷方式和卸载入口 |
 | 核对下载文件 | `SHA256SUMS.txt` | 和 PowerShell 的 `Get-FileHash` 结果比对 |
 
 轻量版需要 [.NET 10 桌面运行时](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)。如果出现运行时提示，点「前往微软下载」，选择 **.NET 桌面运行时 → Windows x64**，装好后回到提示窗口点「重新检测」。当前程序和安装包均未签名，请确认下载来源后再运行。

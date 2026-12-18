@@ -239,9 +239,16 @@ internal sealed class TabStrip : Panel
         button.Dispose();
     }
 
+    private class StripButton : Button
+    {
+        // The native file view can take focus while WinForms still considers the
+        // last clicked button the form default. Keep only real keyboard focus cues.
+        public override void NotifyDefault(bool value) { }
+    }
+
     // WinForms' automatic ellipsis can wrap an image and its caption onto different
     // lines. Keep the icon anchored and give the text exactly the remaining space.
-    private sealed class TabLabel : Button
+    private sealed class TabLabel : StripButton
     {
         private readonly Font pin;
         internal TabLabel(Font pin)
@@ -271,7 +278,7 @@ internal sealed class TabStrip : Panel
 
     private Button Make(string text, string help, Action click, Button? control = null)
     {
-        var button = control ?? new Button();
+        var button = control ?? new StripButton();
         button.FlatStyle = FlatStyle.Flat;
         button.ForeColor = Ink;
         button.BackColor = Bar;

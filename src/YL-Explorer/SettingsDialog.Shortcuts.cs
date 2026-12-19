@@ -15,15 +15,16 @@ internal sealed partial class SettingsDialog
         foreach (var pair in KeyMap.Commands.Chunk(2))
         {
             var row = Row(50);
-            var tiles = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Dock = DockStyle.Fill };
+            var tiles = new TableLayoutPanel { ColumnCount = 2, RowCount = 1,
+                Bounds = new(6, 1, row.Width - 12, row.Height - 2), Anchor = Across };
             tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             row.Controls.Add(tiles);
             foreach (var (action, info) in pair)
             {
-                var tile = new Panel { Size = new(row.Width / 2, row.Height), Dock = DockStyle.Fill, Margin = Padding.Empty };
-                Caption(tile, info.Label, 14, 0, tile.Width - 170, 50).Anchor = Across;
-                var button = ActionButton(tile, "", tile.Width - 147, 8, 132, () => EditBinding(action));
+                var tile = new Panel { Size = new(tiles.Width / 2, tiles.Height), Dock = DockStyle.Fill, Margin = Padding.Empty };
+                Caption(tile, info.Label, 10, 0, tile.Width - 149, tile.Height).Anchor = Across;
+                var button = ActionButton(tile, "", tile.Width - 136, 8, 124, () => EditBinding(action));
                 bindings.Add(action, button);
                 tiles.Controls.Add(tile);
             }
@@ -43,7 +44,6 @@ internal sealed partial class SettingsDialog
         foreach (var (action, button) in bindings)
         {
             button.Enabled = options.ShortcutsEnabled;
-            button.BackColor = button.Enabled ? AppTheme.Paper : Canvas;
             button.Text = BindingLabel(action);
             button.ForeColor = options.Binding(action) == Keys.None ? Muted : Ink;
             button.AccessibleName = KeyMap.Commands[action].Label + " " + button.Text;

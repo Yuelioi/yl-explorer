@@ -57,6 +57,11 @@ internal sealed partial class ExplorerWindow
         columns.BackColor = AppTheme.Dark ? Color.FromArgb(46, 50, 56) : Color.FromArgb(235, 239, 244);
         bookmarks.ForeColor = AppTheme.Ink;
         left.Panel1.BackColor = AppTheme.Paper;
+        foreach (var button in new[] { foldTabs, searchTabs })
+        {
+            button.BackColor = AppTheme.Paper;
+            button.ForeColor = NavigationButton.Ink;
+        }
         if (status.Owner != null) status.Owner.BackColor = AppTheme.Surface;
         status.ForeColor = AppTheme.Ink;
         preview.ApplyTheme();

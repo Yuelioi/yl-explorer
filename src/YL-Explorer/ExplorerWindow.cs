@@ -28,7 +28,8 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
     private readonly CommandRibbon ribbon = new();
     private readonly SplitContainer left = Split(FixedPanel.Panel1), right = Split(FixedPanel.Panel2);
     private readonly BookmarkBar bookmarks;
-    private readonly TableLayoutPanel layout = new() { Dock = DockStyle.Fill, RowCount = 5, ColumnCount = 1 };
+    private readonly TableLayoutPanel layout = new() { Dock = DockStyle.Fill, RowCount = 5, ColumnCount = 2 };
+    private readonly ColumnStyle railColumn = new(SizeType.Absolute, 0);
     private readonly Button navigationToggle, previewToggle;
     private bool showBookmarks = true, showPreview = true, showTree = true, showDetails, arranging, previewQueued;
     private bool preferRightInCompact;
@@ -101,13 +102,14 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
 
         primaryBar = new PaneBar(this, false);
         secondaryBar = new PaneBar(this, true);
-        navigationToggle = NavigationAction("\uE90C", "显示或隐藏导航窗格（Alt+N）", ToggleTree, 10);
-        previewToggle = NavigationAction("\uE90D", "显示或隐藏预览窗格（Alt+P）", TogglePreview, 10);
-        splitToggle = NavigationAction("\uE8A9", "切换双栏", ToggleSplit, 10);
+        navigationToggle = NavigationAction(FluentIcons.PanelLeft16, "显示或隐藏导航窗格（Alt+N）", ToggleTree);
+        previewToggle = NavigationAction(FluentIcons.PanelRight16, "显示或隐藏预览窗格（Alt+P）", TogglePreview);
+        splitToggle = NavigationAction(FluentIcons.SplitVertical16, "切换双栏", ToggleSplit);
         header.Dock = DockStyle.Fill;
         InitializeColumns();
         var footer = new StatusStrip { SizingGrip = false, BackColor = Color.FromArgb(248, 250, 253), Dock = DockStyle.Fill };
         footer.Items.Add(status);
+        layout.ColumnStyles.Add(railColumn);
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, BookmarkBar.LogicalHeight));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, ribbon.PreferredLogicalHeight));
@@ -130,13 +132,21 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         };
         TrackSplitter(left, () => navigationWidth = (int)Math.Round(left.Panel1.Width * 96d / DeviceDpi));
         TrackSplitter(right, () => previewWidth = (int)Math.Round(right.Panel2.Width * 96d / DeviceDpi));
-        foreach (var control in new Control[] { bookmarks, ribbon, header, left, footer })
+        // Only the file area shares its row with vertical tabs.
+        void AddFullRow(Control control, int row)
         {
             control.Margin = Padding.Empty;
-            layout.Controls.Add(control, 0, layout.Controls.Count);
+            layout.Controls.Add(control, 0, row);
+            layout.SetColumnSpan(control, 2);
         }
-        Controls.AddRange([layout, strip, strip.Rail]);
-        strip.ToggleIcons += ToggleTabRail;
+        AddFullRow(bookmarks, 0);
+        AddFullRow(ribbon, 1);
+        AddFullRow(header, 2);
+        left.Margin = strip.Rail.Margin = Padding.Empty;
+        layout.Controls.Add(strip.Rail, 0, 3);
+        layout.Controls.Add(left, 1, 3);
+        AddFullRow(footer, 4);
+        Controls.AddRange([layout, strip]);
         strip.ResizeRail += width => SetTabLayout(tabLayout with { Width = width });
         ResumeLayout(true);
         InitializeFrame();
@@ -357,9 +367,9 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         if (button.AccessibleName != action) tips.SetToolTip(button, button.AccessibleName = action);
     }
 
-    private NavigationButton NavigationAction(string text, string label, Action click, float glyphPoints = 9)
+    private NavigationButton NavigationAction(string text, string label, Action click)
     {
-        var button = new NavigationButton(text, label, glyphPoints) { Dock = DockStyle.Fill };
+        var button = new NavigationButton(text, label) { Dock = DockStyle.Fill };
         button.Click += (_, _) => click();
         tips.SetToolTip(button, label);
         return button;

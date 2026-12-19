@@ -19,11 +19,11 @@ internal sealed partial class ExplorerWindow
             void Run(Action action) { Activate(); action(); }
             Button Command(string glyph, string name, Action action)
                 => window.NavigationAction(glyph, name, () => Run(action));
-            back = Command("\uE72B", "后退", () => window.History(ExplorerPane.Back));
-            forward = Command("\uE72A", "前进", () => window.History(ExplorerPane.Forward));
-            up = Command("\uE74A", "上一级", () => window.History(ExplorerPane.ParentFolder));
-            refresh = Command("\uE72C", "刷新", window.RefreshFolder);
-            Star = Command("\uE734", "添加或移除书签", window.ToggleFavorite);
+            back = Command(FluentIcons.ArrowLeft16, "后退", () => window.History(ExplorerPane.Back));
+            forward = Command(FluentIcons.ArrowRight16, "前进", () => window.History(ExplorerPane.Forward));
+            up = Command(FluentIcons.ArrowUp16, "上一级", () => window.History(ExplorerPane.ParentFolder));
+            refresh = Command(FluentIcons.ArrowClockwise16, "刷新", window.RefreshFolder);
+            Star = Command(FluentIcons.Star16, "添加或移除书签", window.ToggleFavorite);
             PathBox = new FolderAddress(Address, refresh, Star);
             PathBox.Browse += (path, newTab) => Run(() => window.GoTo(path, newTab));
             PathBox.CopyPath += () => Run(() => { if (window.Current != null) window.Copy(window.Current.Location); });
@@ -117,7 +117,7 @@ internal sealed partial class ExplorerWindow
         internal void SetStar(FolderTab? tab)
         {
             bool starred = tab != null && owner.bookmarks.Tree.Find(tab.Location) != null;
-            Star.Text = starred ? "\uE735" : "\uE734";
+            Star.Text = starred ? FluentIcons.Star16Filled : FluentIcons.Star16;
             string action = starred ? "移除当前书签" : "添加当前文件夹到书签";
             owner.tips.SetToolTip(Star, Star.AccessibleName = owner.Options.WithHint(action, TabAction.SaveBookmark));
             Star.ForeColor = starred ? Color.FromArgb(209, 135, 0) : NavigationButton.Ink;

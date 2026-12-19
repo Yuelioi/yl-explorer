@@ -29,10 +29,12 @@ internal sealed partial class ExplorerWindow
         columns.Panel2Collapsed = true;
         right.Panel1.Controls.Add(columns);
         header.Controls.AddRange([primaryBar, secondaryBar, navigationToggle, previewToggle, splitToggle]);
+        InitializeTabTools();
         foreach (var button in new[] { navigationToggle, previewToggle, splitToggle }) button.Dock = DockStyle.None;
         secondaryBar.Hide();
         header.Resize += (_, _) => PlaceBars();
         columns.Resize += (_, _) => ArrangeColumns();
+        left.LocationChanged += (_, _) => PlaceBars();
         left.SplitterMoved += (_, _) => PlaceBars();
         columns.SplitterMoved += (_, _) => PlaceBars();
         TrackSplitter(columns, () =>
@@ -51,16 +53,18 @@ internal sealed partial class ExplorerWindow
             end -= unit;
             button.SetBounds(end, ScalePx(3), unit, Math.Max(1, header.Height - ScalePx(6)));
         }
+        int start = Math.Min(left.Left, Math.Max(0, end));
+        PlaceTabTools(start, unit);
         int middle = end;
         if (Dual)
         {
-            int min = Math.Min(ScalePx(310), end / 2);
-            int divider = (left.Panel1Collapsed ? 0 : left.SplitterDistance + left.SplitterWidth)
+            int min = Math.Min(ScalePx(310), (end - start) / 2);
+            int divider = left.Left + (left.Panel1Collapsed ? 0 : left.SplitterDistance + left.SplitterWidth)
                 + columns.SplitterDistance + columns.SplitterWidth / 2;
-            middle = Math.Clamp(divider, min, end - min);
+            middle = Math.Clamp(divider, start + min, end - min);
             secondaryBar.SetBounds(middle, 0, end - middle, header.Height);
         }
-        primaryBar.SetBounds(0, 0, middle, header.Height);
+        primaryBar.SetBounds(start, 0, middle - start, header.Height);
     }
 
     private void ArrangeColumns()

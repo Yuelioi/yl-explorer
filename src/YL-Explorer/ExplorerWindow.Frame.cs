@@ -57,8 +57,10 @@ internal sealed partial class ExplorerWindow
         int height = ScalePx(full ? 28 : 31), button = ScalePx(46);
         int rail = tabLayout.OnLeft ? Math.Min(ScalePx(tabLayout.IconsOnly ? 48 : tabLayout.Width),
             Math.Max(ScalePx(48), ClientSize.Width - ScalePx(502))) : 0;
-        Padding = new Padding(rail, height, 0, 0);
-        strip.SetRail(rail, height, ClientSize.Height - height, tabLayout.IconsOnly);
+        Padding = new Padding(0, height, 0, 0);
+        railColumn.Width = rail;
+        strip.SetRail(tabLayout.OnLeft, tabLayout.IconsOnly);
+        PlaceBars();
         strip.Bounds = new Rectangle(0, 0, Math.Max(1, ClientSize.Width - 3 * button), height);
         minimize.Bounds = new Rectangle(strip.Right, 0, button, height);
         maximize.Bounds = new Rectangle(minimize.Right, 0, button, height);

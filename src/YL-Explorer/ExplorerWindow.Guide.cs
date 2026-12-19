@@ -33,7 +33,7 @@ internal sealed partial class ExplorerWindow
         private readonly Label title, body, counter;
         private readonly Button skip, previous, next;
         private readonly Font heading = new("Microsoft YaHei UI", 11.5f, FontStyle.Bold);
-        private readonly Font symbol = new("Segoe MDL2 Assets", 12f);
+        private readonly Font symbol = FluentIcons.Create(15);
         private static readonly Color Accent = Color.FromArgb(16, 93, 197);
         private static Color Ink => AppTheme.Ink;
         private int tip;
@@ -178,7 +178,7 @@ internal sealed partial class ExplorerWindow
             var icon = new Rectangle(P(18), P(25), P(32), P(32));
             using var tint = new SolidBrush(Color.FromArgb(230, 241, 255));
             g.FillRoundedRectangle(tint, icon, new Size(P(7), P(7)));
-            TextRenderer.DrawText(g, Step switch { 0 => "\uE78B", 1 => "\uE734", _ => "\uE713" },
+            TextRenderer.DrawText(g, Step switch { 0 => FluentIcons.TabDesktopMultiple20, 1 => FluentIcons.Star16, _ => FluentIcons.Settings20 },
                 symbol, icon, Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
 

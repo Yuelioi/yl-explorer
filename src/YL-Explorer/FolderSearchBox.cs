@@ -20,8 +20,8 @@ internal sealed class FolderSearchBox : Panel
         Margin = new Padding(8, 0, 6, 0);
         DoubleBuffered = true;
         AccessibleName = "搜索";
-        submit = IconButton("\uE721", "搜索当前文件夹及其子文件夹（Enter）", Run);
-        clear = IconButton("\uE711", "清除搜索（Esc）", Clear);
+        submit = IconButton(FluentIcons.Search16, "搜索当前文件夹及其子文件夹（Enter）", Run);
+        clear = IconButton(FluentIcons.Dismiss12, "清除搜索（Esc）", Clear);
         clear.Visible = false;
         Controls.Add(input);
         input.TextChanged += (_, _) =>
@@ -82,7 +82,7 @@ internal sealed class FolderSearchBox : Panel
 
     private Button IconButton(string glyph, string name, Action click)
     {
-        var button = new NavigationButton(glyph, name, 9);
+        var button = new NavigationButton(glyph, name);
         button.Click += (_, _) => click();
         button.VisibleChanged += (_, _) => PerformLayout();
         tips.SetToolTip(button, name);

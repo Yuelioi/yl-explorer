@@ -41,6 +41,12 @@ pwsh -NoProfile -File .\scripts\test-windows-associations.ps1
 - 若需自包含版，移除这四条命令中的 `-Lite`。该版本会包含运行时，输出在 `artifacts\releases\<版本>`。两种版本的构建缓存分开存放。
 - 若要更换工作盘，给 `test-shell-launch.ps1`、两次 `build-release.ps1` 和 `test-installer.ps1` 传入相同的 `-ArtifactRoot` 绝对目录。给 `verify-release.ps1` 传入指向成品目录的 `-ReleaseDir`，轻量版保留 `-Lite`。
 
+## 工具栏和设置图标
+
+程序内嵌 [Microsoft Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) 的小型子集，使用 [MIT 许可](../src/YL-Explorer/FluentIcons.LICENSE.txt)。常规构建直接使用仓库里的字体和字符表，不需要安装字体。
+
+更新时，修改 `scripts/make-fluent-icons.py` 中的图标清单。使用脚本注明的上游版本、Python 3 和 fonttools 4.69.1，运行 `python scripts/make-fluent-icons.py <上游源码目录>`。将生成的字体、字符表和许可证一起更新。
+
 ## 更新应用图标
 
 应用和安装程序共用 `src\YL-Explorer\app.ico`，常规构建无需重新生成。修改图稿时，编辑同目录的 `app.svg` 和针对 16–25 像素绘制的 `app-small.svg`。在 Windows 上用 PowerShell 7 运行 `.\scripts\make-icon.ps1` 重建 ICO。需要导出 PNG 时加 `-ExportDirectory` 并指定绝对路径。生成脚本用 WPF 读取两份图稿中的实色路径和一个线性渐变。打包和隔离安装测试会提取主程序、安装器、卸载器的图标，与 ICO 对应尺寸逐个比对。

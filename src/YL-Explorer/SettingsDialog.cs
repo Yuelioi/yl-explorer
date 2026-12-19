@@ -8,17 +8,21 @@ internal sealed partial class SettingsDialog : Form
 {
     private static readonly (string Title, string Symbol)[] Sections =
     [
-        ("常规", "\uE713"), ("系统集成", "\uE7F8"), ("标签页", "\uE78B"), ("外观", "\uE790"),
-        ("导航与鼠标", "\uE962"), ("快捷键", "\uE765"), ("扩展", "\uE74C"), ("关于", "\uE946")
+        ("常规", FluentIcons.Settings20), ("系统集成", FluentIcons.Desktop20), ("标签页", FluentIcons.TabDesktopMultiple20), ("外观", FluentIcons.Color20),
+        ("导航与鼠标", FluentIcons.Cursor20), ("快捷键", FluentIcons.Keyboard20), ("扩展", FluentIcons.PuzzlePiece20), ("关于", FluentIcons.Info20)
     ];
     private static Color Accent => AppTheme.Accent;
     private static Color Ink => AppTheme.Ink;
     private static Color Muted => AppTheme.Muted;
-    private static Color Canvas => AppTheme.Dark ? Color.FromArgb(24, 26, 30) : Color.FromArgb(244, 247, 251);
-    private static readonly Color Primary = Color.FromArgb(16, 93, 197);
+    private static Color Canvas => AppTheme.Dark ? Color.FromArgb(24, 26, 30) : Color.FromArgb(245, 247, 250);
+    private static Color Edge => AppTheme.Dark ? Color.FromArgb(54, 57, 63) : Color.FromArgb(228, 232, 238);
+    private static Color Primary => AppTheme.Dark ? AppTheme.Accent : Color.FromArgb(15, 100, 205);
+    private static Color OnPrimary => AppTheme.Dark ? Color.FromArgb(17, 35, 52) : Color.White;
     private readonly Font bold = new("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
-    private readonly Font titleFont = new("Microsoft YaHei UI", 16f, FontStyle.Bold);
-    private readonly Font glyph = new("Segoe MDL2 Assets", 13f);
+    private readonly Font titleFont = new("Microsoft YaHei UI", 17f, FontStyle.Bold);
+    private readonly Font brandFont = new("Segoe UI", 12f, FontStyle.Bold);
+    private readonly Font detailFont = new("Microsoft YaHei UI", 9f);
+    private readonly Font glyph = FluentIcons.Create(15);
     private readonly Icon? badge = Icon.ExtractIcon(Application.ExecutablePath, 0, 32);
     private readonly ListBox navigation = new()
     {
@@ -35,8 +39,9 @@ internal sealed partial class SettingsDialog : Form
     private Preferences options;
     private WindowOptions view;
     private Panel stack = null!;
-    private int y;
-    private const int Width96 = 842, Height96 = 576, Rail = 188, Gap = 26, Body = Width96 - Rail;
+    private int y, hotCategory = -1;
+    private SettingRow? lastRow;
+    private const int Width96 = 868, Height96 = 624, Rail = 192, Gap = 26, Body = Width96 - Rail;
     private const AnchorStyles Across = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
     private const AnchorStyles Stretch = Across | AnchorStyles.Bottom;
     internal bool OpenCommands { get; private set; }
@@ -69,12 +74,28 @@ internal sealed partial class SettingsDialog : Form
 
         var side = new Panel { Bounds = new(0, 0, Rail, Height96), BackColor = AppTheme.Paper };
         if (badge != null)
-            side.Controls.Add(new PictureBox { Bounds = new(17, 21, 30, 30), Image = badge.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom });
-        Caption(side, "月离文件管理器", 56, 16, 130, 40, bold);
+            side.Controls.Add(new PictureBox { Bounds = new(22, 23, 32, 32), Image = badge.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom });
+        Caption(side, "YL-Explorer", 63, 15, 125, 25, brandFont);
+        Caption(side, "月离文件管理器", 64, 39, 125, 21, detailFont, Muted);
+        side.Paint += (_, e) =>
+        {
+            using var rule = new Pen(Edge);
+            e.Graphics.DrawLine(rule, side.Width - 1, 0, side.Width - 1, side.Height);
+        };
         navigation.SetBounds(10, 76, Rail - 20, Height96 - 92);
         navigation.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
         navigation.Items.AddRange(Sections.Select(item => item.Title).ToArray());
         navigation.DrawItem += DrawNav;
+        void Highlight(int index)
+        {
+            if (index == hotCategory) return;
+            int old = hotCategory;
+            hotCategory = index;
+            if (old >= 0) navigation.Invalidate(navigation.GetItemRectangle(old));
+            if (index >= 0) navigation.Invalidate(navigation.GetItemRectangle(index));
+        }
+        navigation.MouseMove += (_, e) => Highlight(navigation.IndexFromPoint(e.Location));
+        navigation.MouseLeave += (_, _) => Highlight(-1);
         navigation.SelectedIndexChanged += (_, _) => ShowPage();
         side.Controls.Add(navigation);
         Controls.Add(side);
@@ -89,6 +110,7 @@ internal sealed partial class SettingsDialog : Form
             };
             Controls.Add(stack);
             y = 0;
+            lastRow = null;
             switch ((SettingsPage)i)
             {
                 case SettingsPage.General: GeneralPage(); break;
@@ -105,14 +127,19 @@ internal sealed partial class SettingsDialog : Form
         var guide = ActionButton(this, "新手引导", Width96 - Gap - 104, 20, 104, () =>
         {
             bool changed = this.options != options || this.view != view ||
-                (home.SelectedIndex == 4 && customPath.Text.Trim().Trim('"') != originalHome);
+                (customHome.Checked && customPath.Text.Trim().Trim('"') != originalHome);
             if (changed && (MessageBox.Show(this, "保存当前更改并开始新手引导？", "新手引导",
                 MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK || !Commit())) return;
             GuideRequested = true;
             DialogResult = DialogResult.OK;
         });
         var actions = new Panel { Bounds = new(Rail, Height96 - 64, Body, 64), BackColor = AppTheme.Paper };
-        footer = Caption(actions, "", Gap, 4, Body - 243, 56, color: Muted);
+        actions.Paint += (_, e) =>
+        {
+            using var rule = new Pen(Edge);
+            e.Graphics.DrawLine(rule, 0, 0, actions.Width, 0);
+        };
+        footer = Caption(actions, "", Gap, 4, Body - 243, 56, detailFont, Muted);
         footer.Anchor = Across;
         var cancel = ActionButton(actions, "取消", Body - 114, 15, 88, () => DialogResult = DialogResult.Cancel);
         var ok = ActionButton(actions, "保存", Body - 212, 15, 88, () => Commit(), true);
@@ -153,12 +180,17 @@ internal sealed partial class SettingsDialog : Form
         int P(int n) => LogicalToDeviceUnits(n);
         using var paper = new SolidBrush(AppTheme.Paper);
         e.Graphics.FillRectangle(paper, rect);
-        if (selected)
+        if (selected || e.Index == hotCategory)
         {
-            using var palette = new SolidBrush(AppTheme.Selection);
-            using var accent = new SolidBrush(Accent);
-            e.Graphics.FillRectangle(palette, 0, rect.Top + P(2), rect.Width, rect.Height - P(4));
-            e.Graphics.FillRectangle(accent, 0, rect.Top + P(11), P(3), rect.Height - P(22));
+            using var palette = new SolidBrush(selected ? AppTheme.Selection : AppTheme.Surface);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.FillRoundedRectangle(palette, Rectangle.Inflate(rect, -1, -P(2)), new Size(P(14), P(14)));
+            if (selected)
+            {
+                using var accent = new SolidBrush(Primary);
+                e.Graphics.FillRoundedRectangle(accent, new Rectangle(P(2), rect.Top + (rect.Height - P(18)) / 2,
+                    P(3), P(18)), new Size(P(1), P(1)));
+            }
         }
         var (name, icon) = Sections[e.Index];
         var color = selected ? Accent : Ink;
@@ -190,10 +222,13 @@ internal sealed partial class SettingsDialog : Form
         if (index == (int)SettingsPage.Extensions) RefreshTools();
     }
 
-    private Panel Row(int height = 54, int before = 1)
+    private Panel Row(int height = 54, int before = 0)
     {
         if (y > 0) y += before;
-        var row = new Panel { Bounds = new(Gap, y, Body - 2 * Gap, height), Anchor = Across, BackColor = AppTheme.Paper };
+        if (before > 0) lastRow = null;
+        var row = new SettingRow(lastRow == null) { Bounds = new(Gap, y, Body - 2 * Gap, height), Anchor = Across };
+        if (lastRow != null) lastRow.Last = false;
+        lastRow = row;
         stack.Controls.Add(row);
         y += height;
         return row;
@@ -201,33 +236,26 @@ internal sealed partial class SettingsDialog : Form
 
     private void Group(string name)
     {
+        lastRow = null;
         if (y > 0) y += 13;
-        Caption(stack, name, Gap, y, Body - 2 * Gap, 32, bold, Muted).Anchor = Across;
+        Caption(stack, name, Gap, y, Body - 2 * Gap, 32, bold).Anchor = Across;
         y += 32;
     }
 
     private Label Caption(Control owner, string text, int x, int top, int width, int height,
         Font? font = null, Color? color = null)
     {
+        if (owner is SettingRow && top == 0) { top++; height -= 2; }
         var label = new Label { Text = text, Bounds = new(x, top, width, height), UseMnemonic = false,
-            TextAlign = ContentAlignment.MiddleLeft, Font = font ?? Font, ForeColor = color ?? Ink };
+            TextAlign = ContentAlignment.MiddleLeft, Font = font ?? (color == Muted ? detailFont : Font), ForeColor = color ?? Ink };
         owner.Controls.Add(label);
         return label;
     }
 
     private Button ActionButton(Control owner, string label, int x, int top, int width, Action? action, bool primary = false)
     {
-        var b = new AppTheme.DialogButton { Text = label, Bounds = new(x, top, width, 33), AccessibleName = label,
-            Anchor = AnchorStyles.Right | AnchorStyles.Top, FlatStyle = FlatStyle.Flat, UseMnemonic = false,
-            ForeColor = primary ? Color.White : Ink, BackColor = primary ? Primary : AppTheme.Paper };
-        b.FlatAppearance.BorderColor = primary ? Primary : AppTheme.Line;
-        b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(10, 75, 163) : Canvas;
-        b.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(8, 59, 132) : AppTheme.Selection;
-        if (primary) b.EnabledChanged += (_, _) =>
-        {
-            b.BackColor = b.Enabled ? Primary : Canvas;
-            b.FlatAppearance.BorderColor = b.Enabled ? Primary : Color.FromArgb(195, 205, 220);
-        };
+        var b = new SettingsButton(primary) { Text = label, Bounds = new(x, top, width, 33), AccessibleName = label,
+            Anchor = AnchorStyles.Right | AnchorStyles.Top, UseMnemonic = false, ForeColor = primary ? OnPrimary : Ink };
         if (action != null) b.Click += (_, _) => action();
         owner.Controls.Add(b);
         return b;
@@ -237,8 +265,8 @@ internal sealed partial class SettingsDialog : Form
     {
         int h = explanation == null ? 49 : 70;
         var row = Row(h);
-        var check = new SettingSwitch { Text = name, AccessibleName = name, Checked = initial, AccessibleDescription = explanation,
-            Bounds = new(18, 0, row.Width - 36, h), Detail = explanation, Anchor = Across };
+        var check = new SettingSwitch(detailFont) { Text = name, AccessibleName = name, Checked = initial, AccessibleDescription = explanation,
+            Bounds = new(18, 1, row.Width - 36, h - 2), Detail = explanation, Anchor = Across };
         check.CheckedChanged += (_, _) => changed(check.Checked);
         row.Controls.Add(check);
         return check;
@@ -246,10 +274,12 @@ internal sealed partial class SettingsDialog : Form
 
     private sealed class SettingSwitch : CheckBox
     {
+        private readonly Font detail;
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         internal string? Detail { get; init; }
-        internal SettingSwitch()
+        internal SettingSwitch(Font detail)
         {
+            this.detail = detail;
             AutoSize = false;
             DoubleBuffered = true;
             Cursor = Cursors.Hand;
@@ -261,36 +291,22 @@ internal sealed partial class SettingsDialog : Form
             int P(int n) => LogicalToDeviceUnits(n);
             var g = e.Graphics;
             g.Clear(BackColor);
-            int top = (Height - P(22)) / 2, left = Width - P(42);
-            var track = new Rectangle(left, top, P(41), P(22));
+            int top = (Height - P(20)) / 2, left = Width - P(42);
+            var track = new Rectangle(left, top, P(40), P(20));
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var shape = new GraphicsPath();
-            shape.AddArc(track.Left, track.Top, track.Height, track.Height, 90, 180);
-            shape.AddArc(track.Right - track.Height, track.Top, track.Height, track.Height, -90, 180);
-            shape.CloseFigure();
-            using var fill = new SolidBrush(!Enabled ? AppTheme.Line : Checked ? Primary : Color.FromArgb(138, 150, 166));
-            g.FillPath(fill, shape);
-            g.FillEllipse(Brushes.White, Checked ? track.Right - P(19) : track.Left + P(3), top + P(3), P(16), P(16));
+            var radius = new Size(track.Height, track.Height);
+            using var fill = new SolidBrush(!Enabled ? Edge : Checked ? Primary : AppTheme.Surface);
+            using var outline = new Pen(!Enabled ? AppTheme.Line : Checked ? Primary : Muted);
+            using var thumb = new SolidBrush(Checked && Enabled ? OnPrimary : Muted);
+            g.FillRoundedRectangle(fill, track, radius);
+            g.DrawRoundedRectangle(outline, track, radius);
+            g.FillEllipse(thumb, Checked ? track.Right - P(16) : track.Left + P(4), top + P(4), P(12), P(12));
             const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
             TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, left - P(10), Height - (Detail == null ? 0 : P(22))), Enabled ? Ink : Muted, flags);
             if (Detail != null)
-                TextRenderer.DrawText(g, Detail, Font, new Rectangle(0, P(23), left - P(10), Height - P(23)), Muted, flags);
+                TextRenderer.DrawText(g, Detail, detail, new Rectangle(0, P(23), left - P(10), Height - P(23)), Muted, flags);
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, new Rectangle(0, P(4), Width, Height - P(8)));
         }
-    }
-
-    private ComboBox Choice(string name, string[] labels, int selected, Action<int> changed)
-    {
-        var row = Row();
-        Caption(row, name, 18, 0, row.Width - 286, row.Height).Anchor = Across;
-        var combo = new ComboBox { AccessibleName = name, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
-            BackColor = Canvas, ForeColor = Ink,
-            Bounds = new(row.Width - 240, 14, 222, 28), Anchor = AnchorStyles.Top | AnchorStyles.Right };
-        combo.Items.AddRange(labels);
-        combo.SelectedIndex = selected;
-        combo.SelectedIndexChanged += (_, _) => changed(combo.SelectedIndex);
-        row.Controls.Add(combo);
-        return combo;
     }
 
     protected override void Dispose(bool disposing)
@@ -306,6 +322,6 @@ internal sealed partial class SettingsDialog : Form
                 picture.Image?.Dispose();
         }
         base.Dispose(disposing);
-        if (disposing) { bold.Dispose(); titleFont.Dispose(); glyph.Dispose(); badge?.Dispose(); }
+        if (disposing) { bold.Dispose(); titleFont.Dispose(); detailFont.Dispose(); brandFont.Dispose(); glyph.Dispose(); badge?.Dispose(); }
     }
 }

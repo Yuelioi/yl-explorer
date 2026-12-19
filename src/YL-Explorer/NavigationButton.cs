@@ -9,7 +9,6 @@ internal sealed class NavigationButton : Button
     private static Color Pressed => AppTheme.Dark ? AppTheme.Selection : Color.FromArgb(204, 226, 248);
     private bool hot;
     private readonly float glyphPoints;
-    private readonly FontStyle glyphStyle;
     private Font? glyph;
     private int glyphDpi;
 
@@ -19,7 +18,7 @@ internal sealed class NavigationButton : Button
         return icon.ToBitmap();
     }
 
-    internal NavigationButton(string text, string hint, float glyphPoints = 0, FontStyle glyphStyle = FontStyle.Bold)
+    internal NavigationButton(string text, string hint, float glyphPoints = 12)
     {
         DoubleBuffered = true;
         UseMnemonic = false;
@@ -27,7 +26,6 @@ internal sealed class NavigationButton : Button
         AccessibleName = hint;
         AccessibleRole = AccessibleRole.PushButton;
         this.glyphPoints = glyphPoints;
-        this.glyphStyle = glyphStyle;
         ForeColor = Ink;
         BackColor = AppTheme.Paper;
         Cursor = Cursors.Default;
@@ -48,7 +46,7 @@ internal sealed class NavigationButton : Button
         if (glyph == null || glyphDpi != dpi)
         {
             glyph?.Dispose();
-            glyph = new Font("Segoe MDL2 Assets", glyphPoints * dpi / 72f, glyphStyle, GraphicsUnit.Pixel);
+            glyph = FluentIcons.Pixels(glyphPoints * dpi / 72f);
             glyphDpi = dpi;
         }
         return glyph;

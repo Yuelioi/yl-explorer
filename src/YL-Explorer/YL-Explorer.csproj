@@ -9,7 +9,7 @@
     <AssemblyName>YL-Explorer</AssemblyName>
     <RootNamespace>YLExplorer</RootNamespace>
     <Company>Yueli</Company>
-    <Version>0.9.1</Version>
+    <Version>0.9.2</Version>
     <Product>YL-Explorer</Product>
     <Description>月离文件管理器 · 带标签页的 Windows 文件管理器</Description>
     <ApplicationIcon>app.ico</ApplicationIcon>
@@ -17,6 +17,10 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <DefineConstants Condition="'$(SelfContained)' == 'true'">$(DefineConstants);SELF_CONTAINED</DefineConstants>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="FluentIcons.ttf" LogicalName="FluentIcons.ttf" />
+    <EmbeddedResource Include="FluentIcons.LICENSE.txt" />
+  </ItemGroup>
   <Target Name="UseYLExplorerLiteHost" BeforeTargets="_CreateAppHost" Condition="'$(YLExplorerLiteHost)' != ''">
     <Error Condition="'$(PublishSingleFile)' != 'true' or '$(SelfContained)' == 'true' or '$(RuntimeIdentifier)' != 'win-x64' or !Exists('$(YLExplorerLiteHost)')"
            Text="The YL-Explorer lite host requires a framework-dependent win-x64 single file." />

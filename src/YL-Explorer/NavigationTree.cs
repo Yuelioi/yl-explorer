@@ -97,7 +97,7 @@ internal sealed partial class NavigationTree : Panel
     {
         const uint setItemHeight = 0x111B; // TVM_SETITEMHEIGHT
         nint rows = Rows;
-        if (rows != 0) SendMessage(rows, setItemHeight, Math.Max(LogicalToDeviceUnits(24), Font.Height + LogicalToDeviceUnits(4)), 0);
+        if (rows != 0) SendMessage(rows, setItemHeight, AppTheme.NavigationRowHeight(this), 0);
     }
 
     protected override void OnHandleDestroyed(EventArgs e)

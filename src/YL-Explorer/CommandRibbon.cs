@@ -22,9 +22,9 @@ internal sealed class CommandRibbon : Panel
     private readonly List<Heading> headings = [];
     private readonly List<ActionButton> buttons = [];
     private readonly ToolTip tips = new();
-    private readonly Font iconFont = new("Segoe MDL2 Assets", 14f);
-    private readonly Font compactIcon = new("Segoe MDL2 Assets", 9f);
-    private readonly Font collapseIcon = new("Segoe MDL2 Assets", 7f);
+    private readonly Font iconFont = FluentIcons.Create(15);
+    private readonly Font compactIcon = FluentIcons.Create(12);
+    private readonly Font collapseIcon = FluentIcons.Create(9);
     private readonly Font smallFont = new("Microsoft YaHei UI", 8.25f);
     private ContextMenuStrip? overflow;
     private int activePage, firstHidden;
@@ -39,52 +39,52 @@ internal sealed class CommandRibbon : Panel
 
     private static readonly Item[][] pages = [
         [
-            new(FileCommand.Copy, "复制", "\uE8C8", "剪贴板", "复制（Ctrl+C）"),
-            new(FileCommand.Paste, "粘贴", "\uE77F", "剪贴板", "粘贴到当前文件夹（Ctrl+V）"),
-            new(FileCommand.Cut, "剪切", "\uE8C6", "剪贴板", "剪切（Ctrl+X）", Rows: 3),
-            new(FileCommand.CopyPaths, "复制路径", "\uE71B", "剪贴板", "复制所选项目的完整路径", AppKey: "Ctrl+Shift+C"),
-            new(FileCommand.PasteLink, "粘贴快捷方式", "\uE8A7", "剪贴板"),
-            new(FileCommand.MoveTo, "移动到", "\uE8DE", "整理", "选择目标文件夹并移动所选项目"),
-            new(FileCommand.CopyTo, "复制到", "\uE8B7", "整理", "选择目标文件夹并复制所选项目"),
-            new(FileCommand.Delete, "删除", "\uE74D", "整理", "删除所选项目（Delete）"),
-            new(FileCommand.Rename, "重命名", "\uE8AC", "整理", "重命名（F2）"),
-            new(FileCommand.NewFolder, "新建文件夹", "\uE8F4", "新建", "新建文件夹", AppKey: "Ctrl+Shift+N"),
-            new(FileCommand.NewText, "文本文档", "\uE7C3", "新建", "新建文本文档"),
-            new(FileCommand.Open, "打开", "\uE838", "打开", "打开所选项目（Enter）", Rows: 3),
-            new(FileCommand.OpenTab, "新标签打开", "\uE78B", "打开", "在新标签打开选中的文件夹", AppKey: "Ctrl+Enter"),
-            new(FileCommand.Locate, "所在位置", "\uE707", "打开", "打开所在文件夹并选中该项目"),
-            new(FileCommand.Properties, "属性", "\uE946", "打开", "查看属性（Alt+Enter）"),
-            new(FileCommand.SelectAll, "全选", "\uE8B3", "选择", "全选（Ctrl+A）", Rows: 3),
-            new(FileCommand.ClearSelection, "全部取消", "\uE8E6", "选择"),
-            new(FileCommand.Invert, "反选", "\uE73D", "选择")
+            new(FileCommand.Copy, "复制", FluentIcons.Copy20, "剪贴板", "复制（Ctrl+C）"),
+            new(FileCommand.Paste, "粘贴", FluentIcons.ClipboardPaste20, "剪贴板", "粘贴到当前文件夹（Ctrl+V）"),
+            new(FileCommand.Cut, "剪切", FluentIcons.Cut16, "剪贴板", "剪切（Ctrl+X）", Rows: 3),
+            new(FileCommand.CopyPaths, "复制路径", FluentIcons.Link16, "剪贴板", "复制所选项目的完整路径", AppKey: "Ctrl+Shift+C"),
+            new(FileCommand.PasteLink, "粘贴快捷方式", FluentIcons.ArrowForward16, "剪贴板"),
+            new(FileCommand.MoveTo, "移动到", FluentIcons.FolderArrowRight20, "整理", "选择目标文件夹并移动所选项目"),
+            new(FileCommand.CopyTo, "复制到", FluentIcons.FolderMultiple20, "整理", "选择目标文件夹并复制所选项目"),
+            new(FileCommand.Delete, "删除", FluentIcons.Delete20, "整理", "删除所选项目（Delete）"),
+            new(FileCommand.Rename, "重命名", FluentIcons.Rename20, "整理", "重命名（F2）"),
+            new(FileCommand.NewFolder, "新建文件夹", FluentIcons.FolderAdd20, "新建", "新建文件夹", AppKey: "Ctrl+Shift+N"),
+            new(FileCommand.NewText, "文本文档", FluentIcons.DocumentAdd20, "新建", "新建文本文档"),
+            new(FileCommand.Open, "打开", FluentIcons.Open16, "打开", "打开所选项目（Enter）", Rows: 3),
+            new(FileCommand.OpenTab, "新标签打开", FluentIcons.TabAdd20, "打开", "在新标签打开选中的文件夹", AppKey: "Ctrl+Enter"),
+            new(FileCommand.Locate, "所在位置", FluentIcons.FolderSearch16, "打开", "打开所在文件夹并选中该项目"),
+            new(FileCommand.Properties, "属性", FluentIcons.Info20, "打开", "查看属性（Alt+Enter）"),
+            new(FileCommand.SelectAll, "全选", FluentIcons.SelectAllOn16, "选择", "全选（Ctrl+A）", Rows: 3),
+            new(FileCommand.ClearSelection, "全部取消", FluentIcons.SelectAllOff16, "选择"),
+            new(FileCommand.Invert, "反选", FluentIcons.CheckboxIndeterminate16, "选择")
         ],
         [
-            new(FileCommand.Share, "共享文件", "\uE72D", "共享", "选择一个或多个文件，打开 Windows 共享面板"),
-            new(FileCommand.ShareFolder, "文件夹共享", "\uE902", "共享", "打开 Windows 的文件夹共享设置"),
-            new(FileCommand.CopyPaths, "复制路径", "\uE71B", "发送", "复制所选项目的完整路径"),
-            new(FileCommand.Shortcut, "创建快捷方式", "\uE8A7", "发送"),
-            new(FileCommand.Zip, "压缩为 ZIP", "\uE7B8", "压缩文件", "选择保存位置并创建压缩文件"),
-            new(FileCommand.Extract, "全部解压", "\uE838", "压缩文件", "将 ZIP 文件解压到新文件夹"),
-            new(FileCommand.OpenWith, "打开方式", "\uE7AC", "打开", "选择打开文件的应用"),
-            new(FileCommand.Properties, "属性", "\uE946", "打开")
+            new(FileCommand.Share, "共享文件", FluentIcons.Share20, "共享", "选择一个或多个文件，打开 Windows 共享面板"),
+            new(FileCommand.ShareFolder, "文件夹共享", FluentIcons.FolderPeople20, "共享", "打开 Windows 的文件夹共享设置"),
+            new(FileCommand.CopyPaths, "复制路径", FluentIcons.Link16, "发送", "复制所选项目的完整路径"),
+            new(FileCommand.Shortcut, "创建快捷方式", FluentIcons.ArrowForward16, "发送"),
+            new(FileCommand.Zip, "压缩为 ZIP", FluentIcons.FolderZip20, "压缩文件", "选择保存位置并创建压缩文件"),
+            new(FileCommand.Extract, "全部解压", FluentIcons.ArchiveArrowBack20, "压缩文件", "将 ZIP 文件解压到新文件夹"),
+            new(FileCommand.OpenWith, "打开方式", FluentIcons.AppGeneric20, "打开", "选择打开文件的应用"),
+            new(FileCommand.Properties, "属性", FluentIcons.Info20, "打开")
         ],
         [
-            new(FileCommand.ShowTree, "导航窗格", "\uE90C", "窗格", "显示或隐藏导航窗格", AppKey: "Alt+N", Rows: 3),
-            new(FileCommand.ShowPreview, "预览窗格", "\uE90D", "窗格", "切换预览窗格", AppKey: "Alt+P"),
-            new(FileCommand.ShowDetails, "详细信息窗格", "\uE946", "窗格", "切换详细信息窗格", AppKey: "Alt+Shift+P"),
-            new(FileCommand.ExtraLarge, "超大图标", "\uE91B", "布局", Rows: 3),
-            new(FileCommand.Large, "大图标", "\uE8A9", "布局"),
-            new(FileCommand.Medium, "中等图标", "\uE7C4", "布局"),
-            new(FileCommand.Small, "小图标", "\uE80A", "布局", Rows: 3),
-            new(FileCommand.List, "列表", "\uE8FD", "布局"),
-            new(FileCommand.Details, "详细信息", "\uEA37", "布局"),
-            new(FileCommand.Tiles, "平铺", "\uE97B", "布局", Rows: 2),
-            new(FileCommand.Content, "内容", "\uE9F9", "布局"),
-            new(FileCommand.Sort, "排序方式", "\uE8CB", "当前视图"),
-            new(FileCommand.Group, "分组依据", "\uE81E", "当前视图"),
-            new(FileCommand.Checks, "项目复选框", "\uE73A", "显示", Rows: 2),
-            new(FileCommand.Bookmarks, "书签栏", "\uE728", "显示", "切换书签栏", AppKey: "Ctrl+Shift+B"),
-            new(FileCommand.Options, "选项", "\uE713", "显示", "打开 Windows 文件夹选项，可设置扩展名和隐藏项目")
+            new(FileCommand.ShowTree, "导航窗格", FluentIcons.PanelLeft16, "窗格", "显示或隐藏导航窗格", AppKey: "Alt+N", Rows: 3),
+            new(FileCommand.ShowPreview, "预览窗格", FluentIcons.PanelRight16, "窗格", "切换预览窗格", AppKey: "Alt+P"),
+            new(FileCommand.ShowDetails, "详细信息窗格", FluentIcons.Info16, "窗格", "切换详细信息窗格", AppKey: "Alt+Shift+P"),
+            new(FileCommand.ExtraLarge, "超大图标", FluentIcons.Square16, "布局", Rows: 3),
+            new(FileCommand.Large, "大图标", FluentIcons.Grid16, "布局"),
+            new(FileCommand.Medium, "中等图标", FluentIcons.Apps16, "布局"),
+            new(FileCommand.Small, "小图标", FluentIcons.Table16, "布局", Rows: 3),
+            new(FileCommand.List, "列表", FluentIcons.TextBulletListLtr16, "布局"),
+            new(FileCommand.Details, "详细信息", FluentIcons.TableSimple16, "布局"),
+            new(FileCommand.Tiles, "平铺", FluentIcons.AppsList20, "布局", Rows: 2),
+            new(FileCommand.Content, "内容", FluentIcons.TextAlignLeft16, "布局"),
+            new(FileCommand.Sort, "排序方式", FluentIcons.ArrowSort20, "当前视图"),
+            new(FileCommand.Group, "分组依据", FluentIcons.Stack20, "当前视图"),
+            new(FileCommand.Checks, "项目复选框", FluentIcons.CheckboxChecked16, "显示", Rows: 2),
+            new(FileCommand.Bookmarks, "书签栏", FluentIcons.Star16, "显示", "切换书签栏", AppKey: "Ctrl+Shift+B"),
+            new(FileCommand.Options, "选项", FluentIcons.Settings20, "显示", "打开 Windows 文件夹选项，可设置扩展名和隐藏项目")
         ]
     ];
 
@@ -126,11 +126,12 @@ internal sealed class CommandRibbon : Panel
                 lastClick = now;
             };
         }
-        collapse = Header("\uE96D", "折叠功能区（Ctrl+F1）");
+        collapse = Header(FluentIcons.ChevronUp12, "折叠功能区（Ctrl+F1）");
         collapse.Font = collapseIcon;
         collapse.ForeColor = NavigationButton.Ink;
         collapse.Click += (_, _) => SetCollapsed(!Collapsed);
-        more = Header("•••", "更多命令");
+        more = Header(FluentIcons.MoreHorizontal20, "更多命令");
+        more.Font = iconFont;
         more.Click += (_, _) => ShowOverflow();
         Build();
     }
@@ -176,7 +177,7 @@ internal sealed class CommandRibbon : Panel
     internal void SetCollapsed(bool value)
     {
         Collapsed = value;
-        collapse.Text = value ? "\uE96E" : "\uE96D";
+        collapse.Text = value ? FluentIcons.ChevronDown12 : FluentIcons.ChevronUp12;
         UpdateCollapseHint();
         PerformLayout();
         Changed?.Invoke();
@@ -362,20 +363,15 @@ internal sealed class CommandRibbon : Panel
         {
             bool hot = hovered && Enabled;
             e.Graphics.Clear(Checked || hot ? (hot && MouseButtons == MouseButtons.Left ? AppTheme.Hover : Accent) : Surface);
-            var color = Item.Command switch
-            {
-                FileCommand.Delete => Color.FromArgb(199, 54, 54),
-                FileCommand.NewFolder or FileCommand.Open or FileCommand.MoveTo or FileCommand.CopyTo or FileCommand.Zip
-                    or FileCommand.Extract => Color.FromArgb(186, 117, 0),
-                FileCommand.Paste or FileCommand.Share or FileCommand.ShareFolder => Color.FromArgb(13, 125, 115),
-                _ => Color.FromArgb(54, 101, 155)
-            };
+            var color = !Enabled ? Color.FromArgb(144, 150, 158)
+                : Item.Command == FileCommand.Delete ? (AppTheme.Dark ? Color.Salmon : Color.FromArgb(190, 48, 48))
+                : Checked || hot ? AppTheme.Accent : NavigationButton.Ink;
             var flags = TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter |
                 TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
             int upper = Height * 3 / 5, pad = LogicalToDeviceUnits(24);
             var picture = compact ? new Rectangle(0, 0, pad, Height) : new Rectangle(0, 0, Width, upper);
             var label = compact ? new Rectangle(pad, 0, Width - pad, Height) : new Rectangle(0, upper - 1, Width, Height - upper);
-            TextRenderer.DrawText(e.Graphics, Item.Icon, icon, picture, Enabled ? (AppTheme.Dark ? ControlPaint.Light(color, 0.55f) : color) : Color.FromArgb(144, 150, 158), flags);
+            TextRenderer.DrawText(e.Graphics, Item.Icon, icon, picture, color, flags);
             if (compact) flags &= ~TextFormatFlags.HorizontalCenter;
             TextRenderer.DrawText(e.Graphics, Item.Label, Font, label, Enabled ? Ink : Color.FromArgb(128, 133, 139), flags);
             if (Checked) ControlPaint.DrawBorder(e.Graphics, ClientRectangle, Color.FromArgb(155, 198, 247), ButtonBorderStyle.Solid);

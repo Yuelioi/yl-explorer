@@ -12,14 +12,14 @@ internal sealed partial class TabStrip : Panel
     private readonly ToolTip tips = new() { AutoPopDelay = 5000, InitialDelay = 450 };
     private readonly List<TabChip> entries = [];
     private readonly List<(int Index, Button Name, Button? Close)> chips = [];
-    private readonly Font symbols = new("Segoe MDL2 Assets", 8.5f);
-    private readonly Font closeSymbol = new("Segoe MDL2 Assets", 6.5f);
+    private readonly Font symbols = FluentIcons.Create(12);
+    private readonly Font closeSymbol = FluentIcons.Create(9);
     private readonly Dictionary<StockIconId, Bitmap> icons = [];
     private readonly Button logo, add, more;
     internal Control NewTabButton => add;
     internal Control ToolsButton => logo;
     private readonly System.Windows.Forms.Timer hoverTimer = new() { Interval = 550 };
-    private ContextMenuStrip? popup;
+    internal event Action? SearchRequested;
     private int active, firstVisible, hoverTab = -1, indicator = -1;
     private bool arranging;
     private static TabStrip? dragSource;
@@ -45,7 +45,7 @@ internal sealed partial class TabStrip : Panel
         options = preferences;
         AppTheme.StyleExplorerControl(railScroll);
         BackColor = Dark ? Color.FromArgb(24, 33, 48) : Bar;
-        foreach (var button in new[] { logo, add, more, fold })
+        foreach (var button in new[] { logo, add, more })
         {
             button.BackColor = BackColor;
             button.ForeColor = Dark ? Color.White : Ink;
@@ -64,11 +64,9 @@ internal sealed partial class TabStrip : Panel
         AccessibleName = "标签页";
         logo = Make("", "YL-Explorer · 工具与设置（Alt+M）", () => Tools?.Invoke());
         SetLogo();
-        add = Make("\uE710", "新建标签（Ctrl+T）", () => NewTab?.Invoke());
-        more = Make("\uE70D", "全部标签", ShowOverflow);
-        fold = Make("", "", () => ToggleIcons?.Invoke());
-        fold.Visible = false;
-        add.Font = more.Font = fold.Font = symbols;
+        add = Make(FluentIcons.Add16, "新建标签（Ctrl+T）", () => NewTab?.Invoke());
+        more = Make(FluentIcons.TabDesktopSearch16, "搜索已打开的标签", () => SearchRequested?.Invoke());
+        add.Font = more.Font = symbols;
         InitializeRail();
         BindDrop(this);
         hoverTimer.Tick += (_, _) =>
@@ -87,7 +85,7 @@ internal sealed partial class TabStrip : Panel
         previous?.Dispose();
     }
 
-    internal bool IsWindowSpace(Point point) => point.X >= (vertical ? fold.Right : add.Right)
+    internal bool IsWindowSpace(Point point) => point.X >= (vertical ? logo.Right : add.Right)
         && (!more.Visible || point.X < more.Left);
 
     protected override void WndProc(ref Message m)
@@ -160,8 +158,8 @@ internal sealed partial class TabStrip : Panel
             logo.Bounds = new Rectangle(0, top, Px(30), height);
             int room = Math.Max(1, Width - logo.Width - Px(84));
             int minWidth = Px(100);
-            int row = Math.Max(Px(32), Font.Height + Px(12));
-            int slots = Math.Max(1, vertical ? (Rail.Height - Px(10)) / row - 1 : (room - Px(32)) / minWidth);
+            int row = vertical ? AppTheme.NavigationRowHeight(this) : 0;
+            int slots = Math.Max(1, vertical ? (Rail.Height - 2 * RailInset) / row - 1 : (room - Px(32)) / minWidth);
             bool overflow = vertical ? entries.Count > slots : entries.Count * minWidth > room;
             if (overflow) room -= Px(32);
             int count = overflow ? Math.Min(slots, entries.Count) : entries.Count;
@@ -170,7 +168,7 @@ internal sealed partial class TabStrip : Panel
             int start = firstVisible = count == 0 ? 0 : Math.Clamp(firstVisible,
                 reveal ? Math.Max(0, active - count + 1) : 0,
                 reveal ? Math.Min(active, entries.Count - count) : entries.Count - count);
-            int width = vertical ? ArrangeRail(top, height, row, count)
+            int width = vertical ? ArrangeRail(row, count)
                 : Math.Min(Px(options.TabWidth), Math.Max(1, room / Math.Max(count, 1)));
             int left = vertical ? 0 : logo.Right;
             var pointer = vertical ? Rail.PointToClient(Cursor.Position) : Point.Empty;
@@ -207,7 +205,7 @@ internal sealed partial class TabStrip : Panel
                     Button? close = null;
                     if (!item.Pinned && !iconsOnly)
                     {
-                        close = Make("\uE8BB", "", () => CloseTab?.Invoke(index), parent: TabHost);
+                        close = Make(FluentIcons.Dismiss12, "", () => CloseTab?.Invoke(index), parent: TabHost);
                         close.Font = closeSymbol;
                         close.FlatAppearance.MouseOverBackColor = Color.FromArgb(248, 213, 212);
                         if (vertical)
@@ -221,11 +219,11 @@ internal sealed partial class TabStrip : Panel
                     chips.Add((index, name, close));
                 }
                 var chip = chips[i - start];
-                var bg = vertical ? (i == active ? AppTheme.Selection : Rail.BackColor) : i == active ? ActiveTab : Inactive;
+                var bg = vertical ? (i == active ? AppTheme.NavigationSelection : Rail.BackColor) : i == active ? ActiveTab : Inactive;
                 int closeWidth = chip.Close == null ? 0 : Px(22);
-                int inset = Px(7), y = vertical ? Px(6) + (i - start) * row : top > 0 ? top + 1 : 0;
+                int inset = Px(7), y = vertical ? RailInset + (i - start) * row : top > 0 ? top + 1 : 0;
                 int labelWidth = Math.Max(1, width - closeWidth - 2 * inset);
-                chip.Name.Bounds = new Rectangle(left + inset, y, labelWidth, vertical ? row - Px(3) : Height - y - 1);
+                chip.Name.Bounds = new Rectangle(left + inset, y, labelWidth, vertical ? row : Height - y - 1);
                 chip.Name.BackColor = bg;
                 chip.Name.ForeColor = Dark ? Color.White : i == active ? Ink : Color.FromArgb(65, 74, 86);
                 chip.Name.FlatAppearance.MouseOverBackColor = i == active ? bg : Dark ? Color.FromArgb(49, 61, 79) : Hover;
@@ -247,7 +245,7 @@ internal sealed partial class TabStrip : Panel
                 if (!vertical) left += width;
             }
             if (!vertical) add.Bounds = new Rectangle(left + Px(4), top, Px(30), height - 1);
-            more.Visible = overflow || vertical;
+            more.Visible = !vertical && overflow;
             more.Bounds = new Rectangle(Width - Px(32), top, Px(30), height - 1);
             Invalidate();
         }
@@ -292,7 +290,7 @@ internal sealed partial class TabStrip : Panel
             int side = LogicalToDeviceUnits(16);
             int x = Text.Length == 0 ? (Width - side) / 2 : LogicalToDeviceUnits(3);
             if (Image != null) e.Graphics.DrawImage(Image, x, (Height - side) / 2, side, side);
-            else TextRenderer.DrawText(e.Graphics, "\uE718", pin, new Rectangle(x, 0, side, Height),
+            else TextRenderer.DrawText(e.Graphics, FluentIcons.Pin16, pin, new Rectangle(x, 0, side, Height),
                 ForeColor, TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
             x += side + LogicalToDeviceUnits(4);
             TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(x, 0, Math.Max(1, Width - x), Height),
@@ -393,7 +391,12 @@ internal sealed partial class TabStrip : Panel
         if (dragSource != null && e.Data?.GetDataPresent(TabFormat) == true)
         {
             e.Effect = e.AllowedEffect & DragDropEffects.Move;
-            if (indicator != index) { indicator = index; TabHost.Invalidate(); }
+            if (indicator != index)
+            {
+                indicator = index;
+                if (vertical) ShowRailIndicator(index);
+                else Invalidate();
+            }
         }
         else if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true)
         {
@@ -409,6 +412,7 @@ internal sealed partial class TabStrip : Panel
     {
         hoverTimer.Stop();
         indicator = hoverTab = -1;
+        railIndicator.Visible = false;
         TabHost.Invalidate();
     }
 
@@ -458,56 +462,9 @@ internal sealed partial class TabStrip : Panel
         SelectTab?.Invoke((active + delta + entries.Count) % entries.Count);
     }
 
-    private void ShowOverflow()
-    {
-        popup?.Dispose();
-        popup = OverflowMenu();
-        popup.Show(more, new Point(more.Width, more.Height), ToolStripDropDownDirection.BelowLeft);
-    }
-
-    internal ContextMenuStrip OverflowMenu()
-    {
-        var menu = new ContextMenuStrip { ShowItemToolTips = true, Font = Font };
-        var byName = entries.ToLookup(t => t.Name, StringComparer.CurrentCultureIgnoreCase);
-        for (int i = 0; i < entries.Count; i++)
-        {
-            int index = i;
-            var tab = entries[i];
-            string title = (tab.Pinned ? "固定 · " : "") + ShortLabel(tab.Name, false);
-            if (byName[tab.Name].Count() > 1 && Path.IsPathFullyQualified(tab.Path))
-            {
-                string? Context(TabChip t) => t.Search ? t.Path :
-                    Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(t.Path));
-                if (Context(tab) is { } parent)
-                {
-                    string leaf = Path.GetFileName(parent);
-                    bool unique = leaf.Length > 0 && byName[tab.Name].Count(other =>
-                        string.Equals(Path.GetFileName(Context(other)), leaf, StringComparison.OrdinalIgnoreCase)) == 1;
-                    title += "    —    " + ShortLabel(unique ? leaf : parent, true);
-                }
-            }
-            var item = new ToolStripMenuItem(title.Replace("&", "&&"))
-            {
-                Checked = i == active, ToolTipText = tab.Hint,
-                ShortcutKeyDisplayString = !options.ShortcutsEnabled ? "" : i < 8 ? $"Ctrl+{i + 1}" : i == entries.Count - 1 ? "Ctrl+9" : ""
-            };
-            item.Click += (_, _) => SelectTab?.Invoke(index);
-            menu.Items.Add(item);
-        }
-        return menu;
-
-        static string ShortLabel(string value, bool keepEnd)
-        {
-            var text = new System.Globalization.StringInfo(value);
-            if (text.LengthInTextElements <= 24) return value;
-            return keepEnd ? "…" + text.SubstringByTextElements(text.LengthInTextElements - 23) :
-                text.SubstringByTextElements(0, 23) + "…";
-        }
-    }
-
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { hoverTimer.Dispose(); tips.Dispose(); popup?.Dispose(); ClearIcons(); logo.Image?.Dispose(); symbols.Dispose(); closeSymbol.Dispose(); if (Rail.Parent == null) Rail.Dispose(); }
+        if (disposing) { hoverTimer.Dispose(); tips.Dispose(); ClearIcons(); logo.Image?.Dispose(); symbols.Dispose(); closeSymbol.Dispose(); if (Rail.Parent == null) Rail.Dispose(); }
         base.Dispose(disposing);
     }
 }

@@ -58,6 +58,12 @@ internal sealed partial class NavigationTree
     [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
     private sealed class RootFilter(NavigationItem excluded) : IShellItemFilter
     {
+        // Desktop merges the user's (possibly redirected) desktop with the public desktop.
+        private readonly string[] desktops = excluded.HasFlag(NavigationItem.DesktopFolders)
+            ? [Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolderOption.DoNotVerify),
+               Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory, Environment.SpecialFolderOption.DoNotVerify)]
+            : [];
+
         // The filter also runs when expanding drives. Only direct children of
         // the hidden Desktop root represent top-level navigation entries.
         public int IncludeItem(IShellItem item)
@@ -65,6 +71,10 @@ internal sealed partial class NavigationTree
             if (SHGetIDListFromObject(item, out var id) < 0) return 0;
             try { if (ILFindLastID(id) != id) return 0; }
             finally { Marshal.FreeCoTaskMem(id); }
+
+            if (desktops.Length != 0 && item.GetDisplayName(ShellItems.FileSystemPath, out var path) >= 0 &&
+                Path.GetDirectoryName(path) is { Length: > 0 } parent && desktops.Contains(parent, StringComparer.OrdinalIgnoreCase))
+                return 1;
 
             const uint parentRelativeParsing = 0x80018001;
             if (item.GetDisplayName(parentRelativeParsing, out var name) < 0) return 0;

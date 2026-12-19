@@ -9,7 +9,7 @@ internal enum BarTheme { Light, Dark, System }
 internal enum NavigationItem
 {
     None = 0, QuickAccess = 1, OneDrive = 2, User = 4, Computer = 8, Libraries = 16,
-    Network = 32, ControlPanel = 64, Linux = 128, RecycleBin = 256
+    Network = 32, ControlPanel = 64, Linux = 128, RecycleBin = 256, DesktopFolders = 512
 }
 
 internal sealed record Preferences

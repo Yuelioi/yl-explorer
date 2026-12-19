@@ -87,11 +87,11 @@ internal sealed partial class BookmarkBar
         {
             var image = new Bitmap(side, side);
             using var g = Graphics.FromImage(image);
-            using var font = new Font("Segoe MDL2 Assets", side * 0.91f, GraphicsUnit.Pixel);
+            using var font = FluentIcons.Pixels(side);
             using var brush = new SolidBrush(Color.FromArgb(239, 168, 23));
             using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            g.DrawString("\uE735", font, brush, new RectangleF(0, 0, side, side), format);
+            g.DrawString(FluentIcons.Star16Filled, font, brush, new RectangleF(0, 0, side, side), format);
             return image;
         }
 
@@ -116,7 +116,7 @@ internal sealed partial class BookmarkBar
                     _ = icons.Handle;
                     ImageList = icons;
                 }
-                ItemHeight = Math.Max(bar.LogicalToDeviceUnits(24), Font.Height + bar.LogicalToDeviceUnits(4));
+                ItemHeight = AppTheme.NavigationRowHeight(this);
                 Indent = bar.LogicalToDeviceUnits(19);
                 var expanded = new HashSet<Favorite>();
                 void Remember(TreeNodeCollection nodes)

@@ -198,7 +198,7 @@ internal sealed class FolderAddress : Panel
             int x = 0;
             Button Add(string text, string tip, int width, Action<Button, bool> run, bool arrowButton = false)
             {
-                var button = new NavigationButton(text, tip, arrowButton ? 6 : 0, FontStyle.Regular)
+                var button = new NavigationButton(text, tip, arrowButton ? 9 : 0)
                 {
                     Bounds = new Rectangle(x, 0, width, trail.Height),
                     ForeColor = arrowButton ? AppTheme.Muted : AppTheme.Ink
@@ -217,14 +217,14 @@ internal sealed class FolderAddress : Panel
             var startIcon = Add("", shortcutsEnabled ? "编辑地址（Ctrl+L）" : "编辑地址", icon, (_, _) => Edit());
             startIcon.Image = folder;
             if (first > 0)
-                Add("»", "显示上级文件夹", overflow, (b, _) => Parents(b, first));
+                Add(FluentIcons.ChevronDoubleRight16, "显示上级文件夹", overflow, (b, _) => Parents(b, first), true);
             for (int i = first; i < crumbs.Count; i++)
             {
                 var part = crumbs[i];
                 int width = Math.Clamp(widths[i], 1, Math.Max(1, trail.Width - x - arrow - Px(12)));
                 Add(part.Label, part.Path, width, (_, newTab) => Browse?.Invoke(part.Path, newTab));
                 if (part.Path == ExplorerPane.ThisPc || Path.IsPathFullyQualified(part.Path))
-                    Add("\uE970", "展开 " + part.Label, arrow, (b, _) => Children(b, part), true);
+                    Add(FluentIcons.ChevronRight12, "展开 " + part.Label, arrow, (b, _) => Children(b, part), true);
             }
         }
         finally { trail.ResumeLayout(); rendering = false; }

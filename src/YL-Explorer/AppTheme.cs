@@ -26,7 +26,15 @@ internal static class AppTheme
     internal static Color Line => Dark ? Color.FromArgb(75, 79, 86) : Color.FromArgb(218, 223, 230);
     internal static Color Accent => Dark ? Color.FromArgb(122, 192, 255) : Color.FromArgb(0, 101, 181);
     internal static Color Selection => Dark ? Color.FromArgb(44, 68, 94) : Color.FromArgb(230, 241, 255);
+    internal static Color NavigationSelection => Dark ? Color.FromArgb(51, 51, 51) : Color.FromArgb(217, 217, 217);
     internal static Color Hover => Dark ? Color.FromArgb(56, 64, 75) : Color.FromArgb(234, 242, 252);
+
+    internal static int NavigationRowHeight(Control control)
+    {
+        // The native tree uses even pixel heights. Keep all three lists on the same grid.
+        int height = Math.Max(control.LogicalToDeviceUnits(24), control.Font.Height + control.LogicalToDeviceUnits(4));
+        return (height + 1) & ~1;
+    }
 
     internal static Mode Resolve(BarTheme theme)
     {

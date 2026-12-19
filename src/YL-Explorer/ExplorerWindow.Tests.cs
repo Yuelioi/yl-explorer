@@ -96,6 +96,19 @@ internal sealed partial class ExplorerWindow
         CloseTab();
     }
 
+    private void CheckRailLayout()
+    {
+        var rail = strip.Rail;
+        if (!rail.Visible || layout.Left != 0 || header.Width != ClientSize.Width ||
+            ribbon.Width != header.Width || (bookmarks.Visible && bookmarks.Width != header.Width) ||
+            rail.Left != 0 || rail.Right != left.Left || rail.Top != header.Bottom ||
+            rail.Top != left.Top || rail.Bottom != left.Bottom)
+            throw new InvalidOperationException("Vertical tabs must sit beside the folders below the full-width toolbars");
+        if (primaryBar.Left != rail.Right || !foldTabs.Visible || !searchTabs.Visible ||
+            foldTabs.Right > searchTabs.Left || searchTabs.Right > primaryBar.Left)
+            throw new InvalidOperationException("Tab controls overlap navigation or are missing above the rail");
+    }
+
     private void TestTabOverflow()
     {
         using var bar = new TabStrip { Size = new Size(ScalePx(670), strip.Height) };
@@ -111,13 +124,19 @@ internal sealed partial class ExplorerWindow
         bar.RefreshTabs(items, target);
         if (!bar.Controls.OfType<Button>().Any(b => b.Left == left && b.AccessibleDescription == items[target].Item2))
             throw new InvalidOperationException("Selecting a visible tab moved the tab strip");
-        using var all = bar.OverflowMenu();
-        int chosen = -1;
-        bar.SelectTab += index => chosen = index;
-        all.Items[0].PerformClick();
-        if (chosen != 0 || all.Items[0].Text == all.Items[1].Text ||
-            all.Items.OfType<ToolStripMenuItem>().Single(i => i.Checked) != all.Items[target])
+        using var owner = new ExplorerWindow([], true, false);
+        owner.tabs.AddRange(items.Select(t => new FolderTab(t.Item2, false, false)));
+        owner.selected = target;
+        using var finder = new TabFinder(owner);
+        var matches = finder.Controls.OfType<ListBox>().Single();
+        var input = finder.Controls.OfType<Panel>().Single().Controls.OfType<NavigationInput>().Single();
+        var entries = matches.Items.Cast<TabFinder.Match>().ToArray();
+        if (entries.Length != items.Length || entries[0].Context == entries[1].Context ||
+            !ReferenceEquals(matches.SelectedItem, entries[target]))
             throw new InvalidOperationException("Same-name tabs are ambiguous or select the wrong target");
+        input.Text = items[0].Item2;
+        if (matches.Items.Count != 1 || ((TabFinder.Match)matches.SelectedItem!).Tab != owner.tabs[0])
+            throw new InvalidOperationException("Search did not find the hidden tab by path");
     }
 
     private void TestNavigationText()
@@ -393,13 +412,19 @@ internal sealed partial class ExplorerWindow
             var inPlace = one.Active;
             one.SavePreferences(one.Options, one.ViewChoices with { TabsOnLeft = true });
             if (!one.strip.Rail.Visible || one.strip.NewTabButton.Parent != one.strip.Rail ||
-                one.Active != inPlace || one.layout.Left < one.strip.Rail.Right || two.strip.Rail.Visible)
+                one.Active != inPlace || two.strip.Rail.Visible)
                 throw new InvalidOperationException("Moving tabs changed the current folder or another window");
+            one.CheckRailLayout();
+            bool wasCollapsed = one.ribbon.Collapsed;
+            one.ribbon.SetCollapsed(!wasCollapsed);
+            one.CheckRailLayout();
+            one.ribbon.SetCollapsed(wasCollapsed);
             one.SetTabLayout(new TabLayout(true, false, 213));
             var expandedWidth = one.strip.Rail.Width;
             one.ToggleTabRail();
             if (one.strip.Rail.Width >= expandedWidth || one.Active != inPlace || !one.strip.Rail.Visible)
                 throw new InvalidOperationException("Collapsing tabs did not preserve the current view and icon rail");
+            one.CheckRailLayout();
             one.ToggleTabRail();
             if (one.strip.Rail.Width != expandedWidth || one.Active != inPlace)
                 throw new InvalidOperationException("Expanding tabs did not restore the chosen rail width");
@@ -407,6 +432,19 @@ internal sealed partial class ExplorerWindow
             two.TransferTab(0, one, 0);
             if (session.Windows.Count != 1 || one.Active != live || !live.HasNativeView() || live.FindForm() != one)
                 throw new InvalidOperationException("Merging closed the destination or destroyed the view");
+            void CheckRailRows()
+            {
+                var rows = one.strip.Rail.Controls.OfType<Button>()
+                    .Where(b => b.AccessibleDescription != null).OrderBy(b => b.Top).ToArray();
+                if (one.sidebar == null || rows.Length != one.tabs.Count ||
+                    rows.Any(b => b.Height != one.sidebar.ItemHeight) ||
+                    rows.Zip(rows.Skip(1)).Any(pair => pair.First.Bottom != pair.Second.Top))
+                    throw new InvalidOperationException("Vertical tabs must be contiguous and match the navigation rows");
+            }
+            CheckRailRows();
+            one.ToggleTabRail();
+            CheckRailRows();
+            one.ToggleTabRail();
             one.NewWindow();
             var other = session.Windows[1];
             await ExpectPath(other.Active!, sub);
@@ -468,7 +506,8 @@ internal sealed partial class ExplorerWindow
         {
             Home = location, NewTab = NewTabLocation.Current, PlaceNext = true, ReuseExternal = false,
             WheelSwitch = false, LastTab = LastTabAction.ReturnHome, ExpandComputer = false, FollowFolder = false,
-            HiddenNavigationItems = NavigationItem.QuickAccess | NavigationItem.Computer | NavigationItem.Network,
+            HiddenNavigationItems = NavigationItem.QuickAccess | NavigationItem.Computer | NavigationItem.Network |
+                NavigationItem.DesktopFolders,
             Theme = BarTheme.Dark, TabWidth = 144, Shortcuts = new() { [TabAction.New] = Keys.Control | Keys.J }
         };
         if (!KeyMap.Valid(custom) || KeyMap.Problem(Keys.Control | Keys.W, TabAction.New, custom) == null ||

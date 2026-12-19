@@ -9,19 +9,19 @@ internal sealed partial class TabStrip
         internal RailPanel() { DoubleBuffered = ResizeRedraw = true; }
     }
 
-    internal Panel Rail { get; } = new RailPanel { Visible = false, AccessibleName = "竖向标签栏" };
+    internal Panel Rail { get; } = new RailPanel { Dock = DockStyle.Fill, Visible = false, AccessibleName = "竖向标签栏" };
     private readonly Panel grip = new() { Cursor = Cursors.VSplit, TabStop = false };
+    private readonly Panel railIndicator = new() { Visible = false, Enabled = false, TabStop = false };
+    private int RailInset => Px(5);
     private readonly VScrollBar railScroll = new() { AccessibleName = "滚动标签列表", Visible = false, TabStop = false };
-    private readonly Button fold;
     private bool vertical, iconsOnly;
     private Control TabHost => vertical ? Rail : this;
-    internal event Action? ToggleIcons;
     internal event Action<int>? ResizeRail;
 
     private void InitializeRail()
     {
         BindDrop(Rail);
-        Rail.Controls.AddRange([grip, railScroll]);
+        Rail.Controls.AddRange([grip, railScroll, railIndicator]);
         railScroll.HandleCreated += (_, _) => AppTheme.StyleExplorerControl(railScroll);
         railScroll.Scroll += (_, e) =>
         {
@@ -29,6 +29,7 @@ internal sealed partial class TabStrip
             Arrange(reveal: false);
         };
         Rail.Paint += PaintRail;
+        Rail.SizeChanged += (_, _) => { if (vertical) Arrange(); };
         Rail.MouseMove += UpdateRailHover;
         Rail.MouseLeave += UpdateRailHover;
         grip.Paint += (_, e) =>
@@ -62,23 +63,18 @@ internal sealed partial class TabStrip
                 close.Visible = chip.Name.Bounds.Contains(point) || close.Bounds.Contains(point);
     }
 
-    internal void SetRail(int width, int top, int height, bool collapsed)
+    internal void SetRail(bool onLeft, bool collapsed)
     {
-        if (width == 0 && !vertical) return;
-        bool changed = vertical != (width > 0) || iconsOnly != collapsed;
-        vertical = width > 0;
+        if (vertical == onLeft && (!onLeft || iconsOnly == collapsed)) return;
+        vertical = onLeft;
         iconsOnly = vertical && collapsed;
-        var bounds = new Rectangle(0, top, width, Math.Max(0, height));
-        if (!changed && Rail.Bounds == bounds) return;
-        Rail.Bounds = bounds;
-        fold.Visible = vertical;
         if (add.Parent != TabHost) TabHost.Controls.Add(add);
         if (!vertical) add.BackColor = BackColor;
         Arrange();
         Rail.Visible = vertical;
     }
 
-    private int ArrangeRail(int top, int height, int row, int count)
+    private int ArrangeRail(int row, int count)
     {
         Rail.BackColor = grip.BackColor = AppTheme.Paper;
         grip.SetBounds(Rail.Width - Px(6), 0, Px(6), Rail.Height);
@@ -87,16 +83,13 @@ internal sealed partial class TabStrip
         if (scroll)
         {
             railScroll.SetBounds(grip.Left - SystemInformation.VerticalScrollBarWidth, 0,
-                SystemInformation.VerticalScrollBarWidth, Px(6) + count * row);
+                SystemInformation.VerticalScrollBarWidth, RailInset + count * row);
             railScroll.Maximum = entries.Count - 1;
             railScroll.LargeChange = count;
             railScroll.Value = firstVisible;
         }
         railScroll.Visible = scroll;
-        fold.SetBounds(logo.Right, top, Px(30), height - 1);
-        fold.Text = iconsOnly ? "\uE76C" : "\uE76B";
-        tips.SetToolTip(fold, fold.AccessibleName = iconsOnly ? "展开标签栏" : "收起标签栏，仅显示图标");
-        add.SetBounds(Px(6), Px(6) + count * row, Rail.Width - Px(16), row - Px(4));
+        add.SetBounds(Px(6), RailInset + count * row, Rail.Width - Px(16), row);
         add.BackColor = AppTheme.Surface;
         Rail.Invalidate();
         return scroll ? railScroll.Left : grip.Left;
@@ -105,7 +98,7 @@ internal sealed partial class TabStrip
     private void DrawCaption(Graphics graphics)
     {
         if ((uint)active >= entries.Count) return;
-        int left = fold.Right + Px(8);
+        int left = logo.Right + Px(6);
         var bounds = new Rectangle(left, logo.Top, Math.Max(0, more.Left - left - Px(12)), logo.Height);
         TextRenderer.DrawText(graphics, entries[active].Name, Font, bounds, AppTheme.Ink,
             TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
@@ -113,7 +106,7 @@ internal sealed partial class TabStrip
 
     private void PaintRail(object? sender, PaintEventArgs e)
     {
-        using var selection = new SolidBrush(AppTheme.Selection);
+        using var selection = new SolidBrush(AppTheme.NavigationSelection);
         using var accent = new SolidBrush(AppTheme.Accent);
         foreach (var chip in chips)
         {
@@ -122,9 +115,17 @@ internal sealed partial class TabStrip
             e.Graphics.FillRectangle(selection, Px(4), r.Top, (chip.Close ?? chip.Name).Right, r.Height);
             e.Graphics.FillRectangle(accent, Px(4), r.Top + Px(4), Px(3), r.Height - Px(8));
         }
-        if (indicator < 0) return;
-        int y = chips.FirstOrDefault(c => c.Index == indicator).Name?.Top ?? add.Top;
-        e.Graphics.FillRectangle(accent, Px(5), y - Px(3), Rail.Width - Px(12), Px(3));
+    }
+
+    // Contiguous rows cover the rail, so draw the insertion line above the buttons.
+    private void ShowRailIndicator(int index)
+    {
+        int y = chips.FirstOrDefault(c => c.Index == index).Name?.Top ?? add.Top;
+        int right = railScroll.Visible ? railScroll.Left : grip.Left;
+        railIndicator.SetBounds(Px(4), y - Px(1), right - Px(4), Px(2));
+        railIndicator.BackColor = AppTheme.Accent;
+        railIndicator.BringToFront();
+        railIndicator.Visible = true;
     }
 
     internal bool HandleWheel(int delta, Point cursor)

@@ -33,8 +33,30 @@ internal sealed partial class ExplorerWindow
             if (!w.strip.Rail.Visible || !w.Dual || w.Active != other || w.peer?.Pane != first ||
                 !first.Visible || !other.Visible || !w.tabs.SequenceEqual(order))
                 throw new InvalidOperationException("Vertical tabs disrupted split view or tab order");
+            w.CheckRailLayout();
+            using (var finder = new TabFinder(w))
+            {
+                var input = finder.Controls.OfType<Panel>().Single().Controls.OfType<NavigationInput>().Single();
+                var matches = finder.Controls.OfType<ListBox>().Single().Items;
+                input.Text = child;
+                if (matches.Count != 0) throw new InvalidOperationException("Tab search included a folder from history");
+                input.Text = a;
+                if (matches.Count != 1 || w.Active != other)
+                    throw new InvalidOperationException("Filtering by path changed the active tab or missed the other pane");
+                input.Text = "";
+                if (matches.Count != order.Length) throw new InvalidOperationException("Clearing search lost open tabs");
+            }
+            if (w.TreeVisible)
+            {
+                w.ToggleTree();
+                w.CheckRailLayout();
+                if (!w.left.Panel1Collapsed || !w.strip.Rail.Visible)
+                    throw new InvalidOperationException("Hiding navigation must leave vertical tabs available");
+                w.ToggleTree();
+            }
             w.SavePreferences(w.Options, w.ViewChoices with { TabsOnLeft = false });
-            if (w.strip.Rail.Visible || w.layout.Left != 0 || w.Active != other || w.peer?.Pane != first)
+            if (w.strip.Rail.Visible || w.foldTabs.Visible || w.searchTabs.Visible ||
+                w.primaryBar.Left != 0 || w.layout.Left != 0 || w.left.Left != 0 || w.Active != other || w.peer?.Pane != first)
                 throw new InvalidOperationException("Returning tabs to the top changed split view");
             w.bookmarks.AddTab(new Favorite(child, "子目录"), w.bookmarks.Tree.Root);
             var sidebar = w.sidebar ?? throw new InvalidOperationException("Missing side bookmarks");

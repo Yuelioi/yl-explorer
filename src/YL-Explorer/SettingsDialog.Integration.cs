@@ -54,7 +54,7 @@ internal sealed partial class SettingsDialog
                 var status = integration.Status(kind);
                 state.Text = status.Enabled ? "已启用" : status.Recoverable ? "设置已变化" :
                     status.Conflicting ? "已有设置或不支持" : "未启用";
-                state.ForeColor = status.Enabled ? Color.FromArgb(4, 116, 84) : Muted;
+                state.ForeColor = !status.Enabled ? Muted : AppTheme.Dark ? Color.FromArgb(111, 218, 175) : Color.FromArgb(4, 116, 84);
                 button.Text = status.Recoverable ? "恢复原设置" : "启用…";
                 button.Enabled = !status.Conflicting;
                 button.Tag = status.Recoverable;

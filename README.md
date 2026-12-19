@@ -1,10 +1,18 @@
 # YL-Explorer · 月离文件管理器
 
-把常用文件夹收进分组书签，用标签页在目录间切换。需要整理文件时，按 **F9** 把两个目录并排放在一个窗口里。文件列表、左侧导航和右键菜单沿用 Windows 原生界面。
+把常用文件夹收进分组书签，用标签页在目录间切换。标签和书签都可以放在顶部或左侧。需要整理文件时，按 **F9** 把两个目录并排放在一个窗口里。文件列表和右键菜单沿用 Windows 原生界面。
 
 [下载最新版](https://github.com/Yuelioi/yl-explorer/releases/latest) · [月离软件站](https://apps.yuelili.com/software/yl-explorer) · [使用指南](docs/usage.md) · [快捷键](docs/usage.md#键盘操作) · [从源码构建](docs/build.md) · [测试范围](VERIFICATION.md) · [MIT 许可证](LICENSE)
 
 ![深色模式下，左栏浏览拍摄素材，右栏整理剪辑工程](docs/dual-dark.png)
+
+## 按习惯安排左侧栏
+
+- **竖向标签**　点左上角应用图标，勾选「竖向标签栏」。拖动右边缘调宽，点应用图标旁的箭头收起为一列图标。取消勾选即可回到顶部。
+- **侧栏书签**　在「设置 → 外观 → 书签栏位置」选「左侧」。书签树会出现在「快速访问」上方，和文件树一起滚动。目录名太长时可按住 `Shift` 滚动鼠标滚轮，左右查看。
+- **精简导航**　在「设置 → 导航与鼠标 → 侧栏显示项目」勾选常用入口。按 `Alt+N` 可一起收起书签树和文件树，保留竖向标签。
+
+标签栏和书签栏的位置按窗口记住。各窗口共用书签和导航项目设置。
 
 ## 双栏对照
 
@@ -24,11 +32,11 @@
 
 适用于 **Windows 10 及以上 x64**。轻量版使用系统安装的 .NET 桌面运行时，便携程序不到 1 MB。
 
-| 想怎么使用 | 0.8.0 下载 | 说明 |
+| 想怎么使用 | 0.9.0 下载 | 说明 |
 | --- | --- | --- |
-| 先试用 | [便携版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.8.0/YL-Explorer-0.8.0-win-x64-lite.exe) | 单文件，双击运行 |
-| 安装到当前账户 | [安装版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.8.0/YL-Explorer-0.8.0-win-x64-lite-setup.exe) | 提供开始菜单快捷方式和卸载入口 |
-| 核对下载文件 | [SHA256SUMS.txt](https://github.com/Yuelioi/yl-explorer/releases/download/v0.8.0/SHA256SUMS.txt) | 和 PowerShell 的 `Get-FileHash` 结果比对 |
+| 先试用 | [便携版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.0/YL-Explorer-0.9.0-win-x64-lite.exe) | 单文件，双击运行 |
+| 安装到当前账户 | [安装版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.0/YL-Explorer-0.9.0-win-x64-lite-setup.exe) | 提供开始菜单快捷方式和卸载入口 |
+| 核对下载文件 | [SHA256SUMS.txt](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.0/SHA256SUMS.txt) | 和 PowerShell 的 `Get-FileHash` 结果比对 |
 
 轻量版需要 [.NET 10 桌面运行时](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)。如果出现运行时提示，点「前往微软下载」，选择 **.NET 桌面运行时 → Windows x64**，装好后回到提示窗口点「重新检测」。当前程序和安装包均未签名，请确认下载来源后再运行。
 

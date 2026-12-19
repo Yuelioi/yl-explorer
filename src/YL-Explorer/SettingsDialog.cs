@@ -181,8 +181,8 @@ internal sealed partial class SettingsDialog : Form
         {
             SettingsPage.Integration => "系统设置按项生效，取消不会撤回已确认的操作。",
             SettingsPage.Extensions => "外部工具的更改立即生效。",
-            SettingsPage.Appearance => "书签栏、功能区和右侧窗格仅调整当前窗口。",
-            SettingsPage.Navigation => "导航窗格的显示状态仅对当前窗口生效。",
+            SettingsPage.Appearance => "标签栏位置、书签栏、功能区和右侧窗格仅调整当前窗口。",
+            SettingsPage.Navigation => "侧栏项目在所有窗口生效。显示导航窗格仅影响当前窗口。",
             SettingsPage.Shortcuts => "关闭后，点主窗口左上角的应用图标可进入设置。",
             _ => ""
         };
@@ -217,7 +217,7 @@ internal sealed partial class SettingsDialog : Form
 
     private Button ActionButton(Control owner, string label, int x, int top, int width, Action? action, bool primary = false)
     {
-        var b = new Button { Text = label, Bounds = new(x, top, width, 33), AccessibleName = label,
+        var b = new AppTheme.DialogButton { Text = label, Bounds = new(x, top, width, 33), AccessibleName = label,
             Anchor = AnchorStyles.Right | AnchorStyles.Top, FlatStyle = FlatStyle.Flat, UseMnemonic = false,
             ForeColor = primary ? Color.White : Ink, BackColor = primary ? Primary : AppTheme.Paper };
         b.FlatAppearance.BorderColor = primary ? Primary : AppTheme.Line;
@@ -233,7 +233,7 @@ internal sealed partial class SettingsDialog : Form
         return b;
     }
 
-    private void Toggle(string name, bool initial, Action<bool> changed, string? explanation = null)
+    private CheckBox Toggle(string name, bool initial, Action<bool> changed, string? explanation = null)
     {
         int h = explanation == null ? 49 : 70;
         var row = Row(h);
@@ -241,6 +241,7 @@ internal sealed partial class SettingsDialog : Form
             Bounds = new(18, 0, row.Width - 36, h), Detail = explanation, Anchor = Across };
         check.CheckedChanged += (_, _) => changed(check.Checked);
         row.Controls.Add(check);
+        return check;
     }
 
     private sealed class SettingSwitch : CheckBox
@@ -267,11 +268,11 @@ internal sealed partial class SettingsDialog : Form
             shape.AddArc(track.Left, track.Top, track.Height, track.Height, 90, 180);
             shape.AddArc(track.Right - track.Height, track.Top, track.Height, track.Height, -90, 180);
             shape.CloseFigure();
-            using var fill = new SolidBrush(Checked ? Primary : Color.FromArgb(138, 150, 166));
+            using var fill = new SolidBrush(!Enabled ? AppTheme.Line : Checked ? Primary : Color.FromArgb(138, 150, 166));
             g.FillPath(fill, shape);
             g.FillEllipse(Brushes.White, Checked ? track.Right - P(19) : track.Left + P(3), top + P(3), P(16), P(16));
             const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
-            TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, left - P(10), Height - (Detail == null ? 0 : P(22))), Ink, flags);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, left - P(10), Height - (Detail == null ? 0 : P(22))), Enabled ? Ink : Muted, flags);
             if (Detail != null)
                 TextRenderer.DrawText(g, Detail, Font, new Rectangle(0, P(23), left - P(10), Height - P(23)), Muted, flags);
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, new Rectangle(0, P(4), Width, Height - P(8)));

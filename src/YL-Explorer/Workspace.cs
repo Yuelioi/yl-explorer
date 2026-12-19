@@ -5,13 +5,17 @@ namespace YLExplorer;
 internal sealed record SavedTab(string Path, bool Pinned, string? Query = null);
 internal sealed record WindowPlacement(int X, int Y, int Width, int Height, bool Maximized = false);
 internal sealed record SavedSplit(int Peer, bool RightActive, int Percent);
+internal sealed record BookmarkLayout(bool OnLeft = false, bool Collapsed = false);
+internal sealed record TabLayout(bool OnLeft = false, bool IconsOnly = false, int Width = 174);
 internal sealed record SavedWindow(SavedTab[] Tabs, int Selected, WindowPlacement? Position,
     bool ShowBookmarks, bool ShowPreview, bool ShowDetails, bool ShowTree, bool CollapseRibbon,
-    int PreviewWidth, int NavigationWidth, SavedSplit? Split = null);
+    int PreviewWidth, int NavigationWidth, SavedSplit? Split = null, BookmarkLayout? BookmarkPane = null,
+    TabLayout? TabPane = null);
 internal sealed record Workspace(SavedTab[] Tabs, int Selected, Favorite[] Favorites, bool RestoreTabs = true,
     bool ShowBookmarks = true, bool ShowPreview = true, int PreviewWidth = 360, int NavigationWidth = 220,
     bool ShowTree = true, bool ShowDetails = false, bool CollapseRibbon = false,
-    WindowPlacement? Position = null, SavedWindow[]? OtherWindows = null, Preferences? Options = null, SavedSplit? Split = null)
+    WindowPlacement? Position = null, SavedWindow[]? OtherWindows = null, Preferences? Options = null, SavedSplit? Split = null,
+    BookmarkLayout? BookmarkPane = null, TabLayout? TabPane = null)
 {
     public const int MaxTabs = 48, MaxFavorites = 300, MaxWindows = 12;
     public static readonly Workspace Empty = new([], 0, [], CollapseRibbon: true);
@@ -27,14 +31,14 @@ internal sealed record Workspace(SavedTab[] Tabs, int Selected, Favorite[] Favor
         (t.Query == null || (!string.IsNullOrWhiteSpace(t.Query) && t.Query.Length <= 255))).Take(MaxTabs).ToArray();
 
     internal SavedWindow Window() => new(Tabs, Selected, Position, ShowBookmarks, ShowPreview,
-        ShowDetails, ShowTree, CollapseRibbon, PreviewWidth, NavigationWidth, Split);
+        ShowDetails, ShowTree, CollapseRibbon, PreviewWidth, NavigationWidth, Split, BookmarkPane, TabPane);
 
     internal Workspace ForWindow(SavedWindow w) => this with
     {
         Tabs = w.Tabs, Selected = w.Selected, Position = w.Position, ShowBookmarks = w.ShowBookmarks,
         ShowPreview = w.ShowPreview, ShowDetails = w.ShowDetails, ShowTree = w.ShowTree,
         CollapseRibbon = w.CollapseRibbon, PreviewWidth = w.PreviewWidth, NavigationWidth = w.NavigationWidth,
-        OtherWindows = null, Split = w.Split
+        OtherWindows = null, Split = w.Split, BookmarkPane = w.BookmarkPane, TabPane = w.TabPane
     };
 
     public static (Workspace State, bool Recovered) Read(string path)

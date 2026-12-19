@@ -39,6 +39,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
     private readonly ToolStripStatusLabel status = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ToolTip tips = new();
     private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 650 };
+    private readonly System.Windows.Forms.Timer followTimer = new() { Interval = 250 };
     private ContextMenuStrip? popup;
     private int selected = -1;
     private readonly bool smoke;
@@ -75,7 +76,17 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         strip.TransferTab += TransferTab;
         strip.OpenDropped += OpenDropped;
         strip.TabMenu += ShowTabMenu;
-        navigation.Browse += GoTo;
+        navigation.Browse += (path, newTab) =>
+        {
+            followTimer.Stop();
+            GoTo(path, newTab);
+        };
+        navigation.VisibleChanged += (_, _) => QueueFolderFollow();
+        followTimer.Tick += (_, _) =>
+        {
+            followTimer.Stop();
+            if (CanFollowFolder && Active?.FolderPath is string folder) navigation.Follow(folder);
+        };
         bookmarks = new BookmarkBar(favorites);
         bookmarks.OpenRequested += GoTo;
         bookmarks.OpenGroupRequested += OpenBookmarkGroup;
@@ -122,7 +133,9 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
             control.Margin = Padding.Empty;
             layout.Controls.Add(control, 0, layout.Controls.Count);
         }
-        Controls.AddRange([layout, strip]);
+        Controls.AddRange([layout, strip, strip.Rail]);
+        strip.ToggleIcons += ToggleTabRail;
+        strip.ResizeRail += width => SetTabLayout(tabLayout with { Width = width });
         ResumeLayout(true);
         InitializeFrame();
 
@@ -233,19 +246,19 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         {
             // Keep saved pane choices independent of the space available at this instant.
             if (!Compact) preferRightInCompact = false;
-            bool sideVisible = (showPreview || showDetails) && (!Compact || !showTree || preferRightInCompact);
-            bool treeVisible = showTree && (!Compact || !sideVisible);
-            if (!CanShowSidePanes) sideVisible = treeVisible = false;
+            bool sideVisible = CanShowSidePanes && (showPreview || showDetails) &&
+                (!Compact || !showTree || preferRightInCompact);
+            bool leftVisible = CanShowSidePanes && showTree && (!Compact || !sideVisible);
             navigationToggle.Enabled = previewToggle.Enabled = CanShowSidePanes;
             // SplitContainer checks both minima even when one panel is collapsed.
             if (!sideVisible) right.Panel2MinSize = 0;
-            if (!treeVisible) left.Panel1MinSize = 0;
-            left.Panel1Collapsed = !treeVisible;
+            if (!leftVisible) left.Panel1MinSize = 0;
+            left.Panel1Collapsed = !leftVisible;
             right.Panel2Collapsed = !sideVisible;
             preview.Visible = PreviewVisible;
             details.Visible = DetailsVisible;
             int fileMin = ScalePx(Dual ? 520 : 300), previewMin = ScalePx(200), treeMin = ScalePx(140);
-            if (treeVisible)
+            if (leftVisible)
             {
                 left.Panel1MinSize = treeMin;
                 left.Panel2MinSize = fileMin + (sideVisible ? previewMin + right.SplitterWidth : 0);
@@ -259,12 +272,14 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
                 right.SplitterDistance = Math.Clamp(right.Width - right.SplitterWidth - ScalePx(previewWidth),
                     fileMin, right.Width - right.SplitterWidth - previewMin);
             }
-            layout.RowStyles[0].Height = showBookmarks ? ScalePx(BookmarkBar.LogicalHeight) : 0;
+            bool topBookmarks = showBookmarks && !bookmarkLayout.OnLeft;
+            layout.RowStyles[0].Height = topBookmarks ? ScalePx(BookmarkBar.LogicalHeight) : 0;
             layout.RowStyles[1].Height = ScalePx(ribbon.PreferredLogicalHeight);
-            bookmarks.Visible = showBookmarks;
+            bookmarks.Visible = topBookmarks;
+            ArrangeBookmarkPane();
             ArrangeColumns();
             guide?.PositionAtTarget();
-            SetPaneState(navigationToggle, treeVisible, Options.WithHint("导航窗格", "Alt+N"));
+            SetPaneState(navigationToggle, TreeVisible, Options.WithHint("导航窗格", "Alt+N"));
             SetPaneState(previewToggle, PreviewVisible, Options.WithHint("预览窗格", "Alt+P"));
         }
         finally { arranging = false; }
@@ -272,7 +287,13 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
 
     private void ToggleBookmarks()
     {
-        showBookmarks = !showBookmarks; ArrangePanes(); UpdateCommands(); QueueSave();
+        showBookmarks = !BookmarksVisible;
+        if (SideBookmarks)
+        {
+            showTree = true;
+            preferRightInCompact = false;
+        }
+        ArrangePanes(); RefreshPreview(); UpdateCommands(); QueueSave();
     }
 
     private void TogglePreview()
@@ -296,10 +317,9 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
     private void ToggleTree()
     {
         if (!CanShowSidePanes) return;
-        showTree = left.Panel1Collapsed;
+        showTree = !TreeVisible;
         preferRightInCompact = false;
         ArrangePanes(); RefreshPreview(); QueueSave();
-        if (showTree && Options.FollowFolder && Active?.FolderPath is string folder) navigation.Follow(folder);
     }
 
     private void RefreshPreview()
@@ -355,6 +375,8 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         SetPreferences(saved.Options ?? Preferences.Default);
         if (session == null) favorites.AddRange(saved.Favorites);
         showBookmarks = saved.ShowBookmarks;
+        bookmarkLayout = saved.BookmarkPane ?? new();
+        SetTabLayout(saved.TabPane ?? new());
         showPreview = saved.ShowPreview;
         showTree = saved.ShowTree;
         showDetails = !showPreview && saved.ShowDetails;
@@ -393,15 +415,15 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         if (recovered) status.Text = "已尝试从备份恢复上次的标签和书签。";
     }
 
-    internal void AcceptLaunch(string? path)
+    internal void AcceptLaunch(string? path, bool inPlace = false)
     {
         if (closing) return;
-        if (path != null) AddExternal(path, expandVariables: false);
+        if (path != null) AddExternal(path, expandVariables: false, inPlace);
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
     }
 
-    private void AddExternal(string path, bool expandVariables)
+    private void AddExternal(string path, bool expandVariables, bool inPlace = false)
     {
         if (Path.IsPathFullyQualified(path) && File.Exists(path))
         {
@@ -410,6 +432,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         }
         int existing = tabs.FindIndex(t => t.SearchQuery == null && Same(t.Location, path));
         if (Options.ReuseExternal && existing >= 0) Select(existing);
+        else if (inPlace) GoTo(path, false);
         else OpenTab(path, expandVariables);
     }
 
@@ -618,6 +641,8 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         Select(tabs.FindIndex(t => t.SearchQuery == null && Same(t.Location, paths[0])));
     }
 
+    private void ToggleTabRail() => SetTabLayout(tabLayout with { IconsOnly = !tabLayout.IconsOnly });
+
     private void ShowTabMenu(int index)
     {
         if (index < 0 || index >= tabs.Count) return;
@@ -645,10 +670,16 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
             menu.Items.Add(bookmarks.SaveTabMenu(new Favorite(tab.Location,
                 Favorite.Shorten(tab.SearchQuery == null ? tab.Name : InitialName(tab.Location)))));
         menu.Items.Add(MenuItem("复制路径", () => Copy(tab.Location)));
+        if (tabLayout.OnLeft)
+        {
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(MenuItem(tabLayout.IconsOnly ? "展开标签栏" : "收起标签栏", ToggleTabRail));
+        }
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(MenuItem("关闭标签", () => CloseTabAt(index), !tab.Pinned));
         menu.Items.Add(MenuItem("关闭其他标签", () => CloseRange(index, false), tabs.Any(t => t != tab && !t.Pinned)));
-        menu.Items.Add(MenuItem("关闭右侧标签", () => CloseRange(index, true), tabs.Skip(index + 1).Any(t => !t.Pinned)));
+        menu.Items.Add(MenuItem(tabLayout.OnLeft ? "关闭下方标签" : "关闭右侧标签",
+            () => CloseRange(index, true), tabs.Skip(index + 1).Any(t => !t.Pinned)));
         menu.Items.Add(MenuItem("恢复关闭的标签", Reopen, closed.Count > 0));
         menu.Show(Cursor.Position);
     }
@@ -657,20 +688,23 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
     {
         var menu = CreateMenu();
         menu.Items.Add(SettingsItem());
+        var vertical = MenuItem("竖向标签栏", () => SetTabLayout(tabLayout with { OnLeft = !tabLayout.OnLeft }));
+        vertical.Checked = tabLayout.OnLeft;
+        menu.Items.Add(vertical);
         menu.Items.Add(new ToolStripSeparator());
         var split = MenuItem("双栏", ToggleSplit);
         split.Checked = Dual;
         split.ShortcutKeyDisplayString = Options.Hint(TabAction.Split);
         menu.Items.Add(split);
         var bar = MenuItem("书签栏", ToggleBookmarks);
-        bar.Checked = showBookmarks;
+        bar.Checked = BookmarksVisible;
         if (Options.ShortcutsEnabled) bar.ShortcutKeyDisplayString = "Ctrl+Shift+B";
         menu.Items.Add(bar);
         var saved = new ToolStripMenuItem("书签");
         bookmarks.FillBookmarks(saved, menu, Current?.Location, ToggleFavorite);
         menu.Items.Add(saved);
         var tree = MenuItem("导航窗格", ToggleTree, CanShowSidePanes);
-        tree.Checked = !left.Panel1Collapsed;
+        tree.Checked = TreeVisible;
         if (Options.ShortcutsEnabled) tree.ShortcutKeyDisplayString = "Alt+N";
         menu.Items.Add(tree);
         var pane = MenuItem("预览窗格", TogglePreview, CanShowSidePanes);
@@ -796,7 +830,8 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
             Math.Max(0, Array.IndexOf(valid, Current)), favorites.ToArray(), RestoreEnabled,
             showBookmarks, showPreview, previewWidth, navigationWidth, showTree, showDetails, ribbon.Collapsed,
             new WindowPlacement(position.X, position.Y, position.Width, position.Height, WindowState == FormWindowState.Maximized),
-            Options: Options, Split: other >= 0 ? new SavedSplit(other, rightActive, splitPercent) : null);
+            Options: Options, Split: other >= 0 ? new SavedSplit(other, rightActive, splitPercent) : null,
+            BookmarkPane: bookmarkLayout, TabPane: tabLayout);
     }
 
     private void Persist()
@@ -828,6 +863,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         if (disposing)
         {
             closing = true;
+            followTimer.Dispose();
             saveTimer.Dispose();
             tips.Dispose();
             popup?.Dispose();
@@ -853,9 +889,9 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         }
         if (m.Msg == 0x20A)
         {
-            if (!Options.WheelSwitch || !strip.RectangleToScreen(strip.ClientRectangle).Contains(Cursor.Position)) return false;
-            strip.Cycle((short)((long)m.WParam >> 16) > 0 ? -1 : 1);
-            return true;
+            if (ScrollSidebar(m)) return true;
+            if (navigation.TryScrollHorizontally(m)) return true;
+            return strip.HandleWheel((short)((long)m.WParam >> 16), Cursor.Position);
         }
         if (m.Msg is 0x20B or 0x20C)
         {

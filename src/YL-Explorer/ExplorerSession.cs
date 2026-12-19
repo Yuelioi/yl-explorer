@@ -82,7 +82,7 @@ internal sealed class ExplorerSession(string path, bool testing = false) : Appli
             if (window != sender) window.ReloadBookmarks();
     }
 
-    internal bool Receive(string? location)
+    internal bool Receive(string? location, bool inPlace = false)
     {
         var ui = context;
         if (ui == null) return false;
@@ -93,7 +93,7 @@ internal sealed class ExplorerSession(string path, bool testing = false) : Appli
                 if (exiting) return;
                 var destination = location == null || recent?.Options.ReuseExternal != true
                     ? recent : windows.Find(w => w.HasLocation(location)) ?? recent;
-                destination?.AcceptLaunch(location);
+                destination?.AcceptLaunch(location, inPlace);
             }, null);
             return true;
         }

@@ -5,6 +5,13 @@ internal enum LastTabAction { CloseWindow, ReturnHome }
 internal enum TabAction { New, Duplicate, Close, Reopen, NewWindow, CloseWindow, Next, Previous, SaveBookmark, ManageBookmarks, Split, OtherPane }
 internal enum BarTheme { Light, Dark, System }
 
+[Flags]
+internal enum NavigationItem
+{
+    None = 0, QuickAccess = 1, OneDrive = 2, User = 4, Computer = 8, Libraries = 16,
+    Network = 32, ControlPanel = 64, Linux = 128, RecycleBin = 256
+}
+
 internal sealed record Preferences
 {
     internal static readonly Preferences Default = new();
@@ -21,6 +28,7 @@ internal sealed record Preferences
     public bool ReuseExternal { get; init; } = true;
     public bool FollowFolder { get; init; } = true;
     public bool ExpandComputer { get; init; } = true;
+    public NavigationItem HiddenNavigationItems { get; init; }
     public bool ConfirmClose { get; init; }
     public int TabWidth { get; init; } = 196;
     public BarTheme Theme { get; init; } = BarTheme.System;
@@ -105,4 +113,5 @@ internal static class KeyMap
     }
 }
 
-internal sealed record WindowOptions(bool Restore, bool Bookmarks, bool Tree, bool Preview, bool Details, bool Collapse);
+internal sealed record WindowOptions(bool Restore, bool Bookmarks, bool Tree, bool Preview, bool Details, bool Collapse,
+    bool BookmarksOnLeft = false, bool TabsOnLeft = false);

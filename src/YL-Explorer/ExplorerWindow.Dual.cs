@@ -218,7 +218,7 @@ internal sealed partial class ExplorerWindow
 
     private void SyncWindow()
     {
-        if (Options.FollowFolder && Active?.FolderPath is string folder) navigation.Follow(folder);
+        QueueFolderFollow();
         Text = Current == null ? "月离文件管理器 · YL-Explorer" : Current.Name + " | 月离文件管理器 · YL-Explorer";
     }
 

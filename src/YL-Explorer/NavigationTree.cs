@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace YLExplorer;
 
-internal sealed class NavigationTree : Panel
+internal sealed partial class NavigationTree : Panel
 {
     private static readonly Guid TreeClass = new("AE054212-3535-4430-83ED-D501AA6680E6");
     private const string QuickAccess = "shell:" + Preferences.QuickAccess;
@@ -22,27 +22,19 @@ internal sealed class NavigationTree : Panel
         tree = (INameSpaceTreeControl)Activator.CreateInstance(Type.GetTypeFromCLSID(TreeClass, true)!)!;
         var bounds = TreeBounds();
         const uint expandos = 0x41, fullRow = 8, springExpand = 0x10, keepSelection = 0x80,
-            tabStop = 0x20000, autoScroll = 0x100000, fadeArrows = 0x200000;
-        tree.Initialize(Handle, in bounds, expandos | fullRow | springExpand | keepSelection | tabStop | autoScroll | fadeArrows);
+            horizontalScroll = 0x20, tabStop = 0x20000, fadeArrows = 0x200000;
+        // NSTCS_AUTOHSCROLL replaces the native horizontal scrollbar with hover panning.
+        tree.Initialize(Handle, in bounds, expandos | fullRow | springExpand | keepSelection | horizontalScroll | tabStop | fadeArrows);
         ((IOleWindow)tree).GetWindow(out window);
         ApplyTheme();
         SetRowHeight();
-        const uint folders = 0x20, navigation = 0x1000, hiddenRoot = 1, expanded = 2;
-        Marshal.ThrowExceptionForHR(ShellItems.SHCreateItemFromParsingName(QuickAccess, 0, typeof(IShellItem).GUID, out var quick));
-        try { tree.AppendRoot(quick, folders | navigation, expanded, 0); }
-        finally { Marshal.ReleaseComObject(quick); }
-        Marshal.ThrowExceptionForHR(ShellItems.SHCreateItemFromParsingName("shell:Desktop", 0, typeof(IShellItem).GUID, out var desktop));
-        try { tree.AppendRoot(desktop, folders | navigation, hiddenRoot | expanded, 0); }
-        finally { Marshal.ReleaseComObject(desktop); }
-        ExpandComputer(expandComputer);
-        tree.TreeAdvise(new TreeEvents(this), out cookie);
-        initialSelection = changeId + 1;
+        AddRoots();
+        ObserveRows();
     }
 
-    internal void ExpandComputer(bool expand)
+    private void ExpandComputer(bool expand)
     {
-        expandComputer = expand;
-        if (tree == null) return;
+        if (tree == null || hiddenItems.HasFlag(NavigationItem.Computer)) return;
         const uint expanded = 2;
         Marshal.ThrowExceptionForHR(ShellItems.SHCreateItemFromParsingName(ExplorerPane.ThisPc, 0, typeof(IShellItem).GUID, out var pc));
         try { _ = tree.SetItemState(pc, expanded, expand ? expanded : 0); }
@@ -73,12 +65,29 @@ internal sealed class NavigationTree : Panel
         MoveWindow(window, b.Left, b.Top, b.Right - b.Left, b.Bottom - b.Top, true);
     }
 
+    private nint Rows => window == 0 ? 0 : FindWindowEx(window, 0, "SysTreeView32", null);
+
+    internal bool TryScrollHorizontally(Message wheel)
+    {
+        const int shift = 0x0004, control = 0x0008, style = -16, horizontal = 0x00100000;
+        if ((wheel.WParam & (shift | control)) != shift || !Visible || window == 0 ||
+            !RectangleToScreen(ClientRectangle).Contains(new Point(unchecked((int)wheel.LParam)))) return false;
+
+        // Without a horizontal range the native tree treats WM_MOUSEHWHEEL as a vertical scroll.
+        nint rows = Rows;
+        if (rows == 0 || (GetWindowLong(rows, style) & horizontal) == 0) return false;
+        const uint horizontalWheel = 0x020E;
+        int delta = (short)(wheel.WParam >> 16);
+        SendMessage(rows, horizontalWheel, -delta << 16, wheel.LParam);
+        return true;
+    }
+
     internal void ApplyTheme()
     {
         BackColor = AppTheme.Paper;
         if (tree == null || window == 0) return;
         tree.SetTheme(AppTheme.Dark ? "DarkMode_Explorer" : "Explorer");
-        var rows = FindWindowEx(window, 0, "SysTreeView32", null);
+        var rows = Rows;
         if (rows == 0) return;
         SendMessage(rows, 0x111D, 0, AppTheme.Dark ? ColorTranslator.ToWin32(AppTheme.Paper) : -1); // TVM_SETBKCOLOR
         SendMessage(rows, 0x111E, 0, AppTheme.Dark ? ColorTranslator.ToWin32(AppTheme.Ink) : -1); // TVM_SETTEXTCOLOR
@@ -86,14 +95,14 @@ internal sealed class NavigationTree : Panel
 
     private void SetRowHeight()
     {
-        if (window == 0) return;
         const uint setItemHeight = 0x111B; // TVM_SETITEMHEIGHT
-        nint rows = FindWindowEx(window, 0, "SysTreeView32", null);
+        nint rows = Rows;
         if (rows != 0) SendMessage(rows, setItemHeight, Math.Max(LogicalToDeviceUnits(24), Font.Height + LogicalToDeviceUnits(4)), 0);
     }
 
     protected override void OnHandleDestroyed(EventArgs e)
     {
+        observer?.ReleaseHandle();
         changeId++;
         synchronizedNode = null;
         window = 0;
@@ -110,9 +119,9 @@ internal sealed class NavigationTree : Panel
     {
         if (tree == null) return;
         changeId++;
-        // Preserve the user's own selection (including its Quick access alias), but never
-        // let keyboard focus prevent the tree from following a different tab.
-        if (ContainsFocus && string.Equals(SelectedLocation(), location, StringComparison.OrdinalIgnoreCase))
+        // The file view may have taken focus since the user clicked a tree item.
+        // Avoid resolving and selecting the same path again.
+        if (string.Equals(SelectedLocation(), location, StringComparison.OrdinalIgnoreCase))
         {
             synchronizedNode = location;
             return;
@@ -142,7 +151,7 @@ internal sealed class NavigationTree : Panel
         if (tree == null || !IsHandleCreated) return;
         // The Shell scrolls to the restored drive asynchronously. Only on first open,
         // leave the pinned locations in view without changing the selected folder.
-        if (initialSelection == changeId && !ContainsFocus)
+        if (initialSelection == changeId && !ContainsFocus && !hiddenItems.HasFlag(NavigationItem.QuickAccess))
         {
             int initial = changeId;
             initialSelection = -1;
@@ -175,6 +184,9 @@ internal sealed class NavigationTree : Panel
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint FindWindowEx(nint parent, nint after, string className, string? title);
 
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(nint window, int index);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
 
@@ -190,7 +202,7 @@ internal sealed class NavigationTree : Panel
         void Initialize(nint parent, in Rect bounds, uint style);
         void TreeAdvise([MarshalAs(UnmanagedType.IUnknown)] object events, out uint cookie);
         [PreserveSig] int TreeUnadvise(uint cookie);
-        void AppendRoot(IShellItem item, uint flags, uint style, nint filter);
+        void AppendRoot(IShellItem item, uint flags, uint style, IShellItemFilter? filter);
         void InsertRoot(int index, IShellItem item, uint flags, uint style, nint filter);
         void RemoveRoot(IShellItem item);
         void RemoveAllRoots();

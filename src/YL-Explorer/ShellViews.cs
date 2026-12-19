@@ -89,7 +89,7 @@ internal interface ICommDlgBrowser
 
 // Use the Shell status area but avoid a second command bar underneath our ribbon.
 [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
-internal sealed class BrowserSite(Action onSelection) : IShellServiceProvider, IExplorerPaneVisibility, ICommDlgBrowser
+internal sealed class BrowserSite(Action onSelection, Func<bool> openFolder) : IShellServiceProvider, IExplorerPaneVisibility, ICommDlgBrowser
 {
     private static readonly Guid Navigation = new("cb316b22-25f7-42b8-8a09-540d23a43c2f");
     private static readonly Guid Preview = new("893c63d1-45c8-4d17-be19-223be71be365");
@@ -115,7 +115,7 @@ internal sealed class BrowserSite(Action onSelection) : IShellServiceProvider, I
         return 0;
     }
 
-    public int OnDefaultCommand(nint view) => 1; // S_FALSE lets the Shell handle open.
+    public int OnDefaultCommand(nint view) => openFolder() ? 0 : 1; // S_FALSE leaves other verbs to the Shell.
     public int IncludeObject(nint view, nint id) => 0;
     public int OnStateChange(nint view, uint change)
     {

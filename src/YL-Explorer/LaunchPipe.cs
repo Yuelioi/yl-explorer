@@ -9,6 +9,7 @@ namespace YLExplorer;
 internal sealed class LaunchPipe : IDisposable
 {
     private const int Limit = 128 * 1024;
+    private const int InPlaceFlag = 1 << 30; // The remaining bits give the UTF-8 path length.
     private static readonly UTF8Encoding Encoding = new(false, true);
     private readonly CancellationTokenSource stop = new();
     private readonly string name;
@@ -27,9 +28,9 @@ internal sealed class LaunchPipe : IDisposable
         catch (AbandonedMutexException) { owner = true; }
     }
 
-    public void Listen(Func<string?, bool> accept) => _ = Task.Run(() => ListenLoop(accept, stop.Token));
+    public void Listen(Func<string?, bool, bool> accept) => _ = Task.Run(() => ListenLoop(accept, stop.Token));
 
-    private async Task ListenLoop(Func<string?, bool> accept, CancellationToken until)
+    private async Task ListenLoop(Func<string?, bool, bool> accept, CancellationToken until)
     {
         while (!until.IsCancellationRequested)
         {
@@ -42,12 +43,15 @@ internal sealed class LaunchPipe : IDisposable
                 request.CancelAfter(TimeSpan.FromSeconds(2));
                 var header = new byte[4];
                 await pipe.ReadExactlyAsync(header, request.Token);
-                int size = BinaryPrimitives.ReadInt32LittleEndian(header);
+                int message = BinaryPrimitives.ReadInt32LittleEndian(header);
+                bool inPlace = (message & InPlaceFlag) != 0;
+                int size = message & ~InPlaceFlag;
                 if (size < 0 || size > Limit) continue;
                 var payload = new byte[size];
                 await pipe.ReadExactlyAsync(payload, request.Token);
                 string? path = size == 0 ? null : Encoding.GetString(payload);
-                if ((path is null || Workspace.ValidLocation(path)) && accept(path))
+                if (inPlace && (path == null || !Path.IsPathFullyQualified(path))) continue;
+                if ((path is null || Workspace.ValidLocation(path)) && accept(path, inPlace))
                     await pipe.WriteAsync(new byte[] { 1 }, request.Token);
             }
             catch (Exception e) when (e is IOException or DecoderFallbackException or OperationCanceledException) { }
@@ -55,9 +59,9 @@ internal sealed class LaunchPipe : IDisposable
         }
     }
 
-    public bool Forward(string? path) => ForwardAsync(path).GetAwaiter().GetResult();
+    public bool Forward(string? path, bool inPlace) => ForwardAsync(path, inPlace).GetAwaiter().GetResult();
 
-    private async Task<bool> ForwardAsync(string? path)
+    private async Task<bool> ForwardAsync(string? path, bool inPlace = false)
     {
         try
         {
@@ -68,7 +72,7 @@ internal sealed class LaunchPipe : IDisposable
             var payload = path is null ? [] : Encoding.GetBytes(path);
             if (payload.Length > Limit) return false;
             var header = new byte[4];
-            BinaryPrimitives.WriteInt32LittleEndian(header, payload.Length);
+            BinaryPrimitives.WriteInt32LittleEndian(header, payload.Length | (inPlace ? InPlaceFlag : 0));
             await pipe.WriteAsync(header, deadline.Token);
             await pipe.WriteAsync(payload, deadline.Token);
             var ack = new byte[1];
@@ -85,15 +89,25 @@ internal sealed class LaunchPipe : IDisposable
         using var pipe = new LaunchPipe(fixture);
         var expected = Path.GetPathRoot(Environment.SystemDirectory)!;
         var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        pipe.Listen(p =>
+        var routed = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pipe.Listen((p, inPlace) =>
         {
-            window.BeginInvoke(() => { window.AcceptLaunch(p); tcs.TrySetResult(p); });
+            window.BeginInvoke(() =>
+            {
+                window.AcceptLaunch(p, inPlace);
+                (inPlace ? routed : tcs).TrySetResult(p);
+            });
             return true;
         });
         if (await pipe.ForwardAsync("relative-not-accepted"))
             throw new InvalidOperationException("Invalid handoff was accepted");
         if (!await pipe.ForwardAsync(expected) || await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5)) != expected)
             throw new InvalidOperationException("Same-user IPC handoff failed");
+        int count = window.TabCount;
+        if (!await pipe.ForwardAsync(Environment.SystemDirectory, true) ||
+            await routed.Task.WaitAsync(TimeSpan.FromSeconds(5)) != Environment.SystemDirectory ||
+            window.TabCount != count)
+            throw new InvalidOperationException("Shell handoff created an extra tab or lost the folder");
     }
 
     public void Dispose()

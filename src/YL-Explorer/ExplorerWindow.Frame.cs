@@ -7,6 +7,7 @@ internal sealed partial class ExplorerWindow
     private readonly Button minimize = new(), maximize = new(), closeWindow = new();
     private readonly Font captionFont = new("Segoe MDL2 Assets", 8f);
     private bool restoringFrame;
+    private TabLayout tabLayout = new();
     private static readonly Color CaptionHover = Color.FromArgb(200, 207, 215);
     private const int HitClient = 1, HitCaption = 2, HitMaxButton = 9;
 
@@ -38,13 +39,26 @@ internal sealed partial class ExplorerWindow
         ArrangeFrame();
     }
 
+    private void SetTabLayout(TabLayout value)
+    {
+        value = value with { Width = Math.Clamp(value.Width, 124, 340) };
+        if (tabLayout == value) return;
+        tabLayout = value;
+        ArrangeFrame();
+        guide?.PositionAtTarget();
+        if (started) QueueSave();
+    }
+
     private void ArrangeFrame()
     {
         // Windows can send a final size change while the caption controls are being torn down.
         if (closing || Disposing || IsDisposed || maximize?.Parent == null || WindowState == FormWindowState.Minimized) return;
         bool full = WindowState == FormWindowState.Maximized;
         int height = ScalePx(full ? 28 : 31), button = ScalePx(46);
-        Padding = new Padding(0, height, 0, 0);
+        int rail = tabLayout.OnLeft ? Math.Min(ScalePx(tabLayout.IconsOnly ? 48 : tabLayout.Width),
+            Math.Max(ScalePx(48), ClientSize.Width - ScalePx(502))) : 0;
+        Padding = new Padding(rail, height, 0, 0);
+        strip.SetRail(rail, height, ClientSize.Height - height, tabLayout.IconsOnly);
         strip.Bounds = new Rectangle(0, 0, Math.Max(1, ClientSize.Width - 3 * button), height);
         minimize.Bounds = new Rectangle(strip.Right, 0, button, height);
         maximize.Bounds = new Rectangle(minimize.Right, 0, button, height);

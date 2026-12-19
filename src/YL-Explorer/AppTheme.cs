@@ -10,6 +10,15 @@ internal static class AppTheme
     internal enum Mode { System = 0, Dark = 2, Light = 3 }
     internal static Mode Current { get; private set; }
     internal static bool Dark => Current == Mode.Dark;
+    internal static void StyleExplorerControl(Control control)
+    {
+        if (control.IsHandleCreated)
+            SetWindowTheme(control.Handle, Dark ? "DarkMode_Explorer" : "Explorer", null);
+    }
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowTheme(nint window, string appName, string? subId);
+
     internal static Color Paper => Dark ? Color.FromArgb(32, 32, 32) : Color.White;
     internal static Color Surface => Dark ? Color.FromArgb(42, 43, 46) : Color.FromArgb(247, 248, 250);
     internal static Color Ink => Dark ? Color.FromArgb(237, 239, 243) : Color.FromArgb(31, 39, 50);
@@ -101,6 +110,81 @@ internal static class AppTheme
         DwmSetWindowAttribute(form.Handle, immersiveDark, ref enabled, sizeof(int));
     }
 
+    internal sealed class DialogButton : Button
+    {
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Enabled || !Dark)
+            {
+                base.OnPaint(e);
+                return;
+            }
+            // A disabled flat button ignores ForeColor and uses a system text colour.
+            e.Graphics.Clear(Surface);
+            ControlPaint.DrawBorder(e.Graphics, ClientRectangle, Line, ButtonBorderStyle.Solid);
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Color.FromArgb(157, 165, 177),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    internal static void StyleDetails(ListView view)
+    {
+        if (!Dark) return;
+        view.HandleCreated += (_, _) => StyleExplorerControl(view);
+        view.OwnerDraw = true;
+        // The native header paints the space beyond its last column white, even with owner draw.
+        int FreeWidth()
+        {
+            int width = view.ClientSize.Width;
+            for (int i = 0; i < view.Columns.Count - 1; i++) width -= view.Columns[i].Width;
+            return width;
+        }
+        view.ColumnWidthChanging += (_, e) =>
+        {
+            if (e.ColumnIndex != view.Columns.Count - 1 || e.NewWidth >= FreeWidth()) return;
+            e.NewWidth = FreeWidth();
+            e.Cancel = true;
+        };
+        view.ColumnWidthChanged += (_, _) =>
+        {
+            var last = view.Columns[view.Columns.Count - 1];
+            int width = FreeWidth();
+            if (last.Width < width) last.Width = width;
+        };
+        const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
+            TextFormatFlags.PreserveGraphicsClipping;
+        void DrawCell(Graphics g, Rectangle bounds, string? label, Color fill, int imageIndex = -1)
+        {
+            using var background = new SolidBrush(fill);
+            g.FillRectangle(background, bounds);
+            int inset = view.LogicalToDeviceUnits(6);
+            bounds.Inflate(-inset, 0);
+            if (imageIndex >= 0 && view.SmallImageList is { } images && bounds.Width >= images.ImageSize.Width)
+            {
+                images.Draw(g, bounds.Left, bounds.Top + (bounds.Height - images.ImageSize.Height) / 2, imageIndex);
+                int offset = images.ImageSize.Width + inset;
+                bounds.X += offset;
+                bounds.Width -= offset;
+            }
+            if (bounds.Width > 0) TextRenderer.DrawText(g, label, view.Font, bounds, Ink, flags);
+        }
+        view.DrawColumnHeader += (_, e) =>
+        {
+            DrawCell(e.Graphics, e.Bounds, e.Header?.Text, Surface);
+            if (e.ColumnIndex == 0) return;
+            using var line = new Pen(Line);
+            e.Graphics.DrawLine(line, e.Bounds.Left, e.Bounds.Top, e.Bounds.Left, e.Bounds.Bottom - 1);
+        };
+        view.DrawSubItem += (_, e) =>
+        {
+            if (e.Item is not { } item) return;
+            var fill = item.Selected ? (view.Focused ? Selection : Hover) : item.BackColor;
+            DrawCell(e.Graphics, e.Bounds, e.SubItem?.Text, fill, e.ColumnIndex == 0 ? item.ImageIndex : -1);
+        };
+    }
+
     internal static void StyleDialog(Form form)
     {
         if (!Dark) return;
@@ -136,8 +220,13 @@ internal static class AppTheme
     {
         public override Color ToolStripDropDownBackground => Surface;
         public override Color MenuBorder => Line;
-        public override Color MenuItemSelected => Selection;
-        public override Color MenuItemBorder => Selection;
+        public override Color MenuItemSelected => Hover;
+        public override Color MenuItemSelectedGradientBegin => Hover;
+        public override Color MenuItemSelectedGradientEnd => Hover;
+        public override Color MenuItemPressedGradientBegin => Hover;
+        public override Color MenuItemPressedGradientMiddle => Hover;
+        public override Color MenuItemPressedGradientEnd => Hover;
+        public override Color MenuItemBorder => Hover;
         public override Color ImageMarginGradientBegin => Surface;
         public override Color ImageMarginGradientMiddle => Surface;
         public override Color ImageMarginGradientEnd => Surface;
@@ -145,5 +234,6 @@ internal static class AppTheme
         public override Color SeparatorLight => Surface;
         public override Color CheckBackground => Selection;
         public override Color CheckSelectedBackground => Hover;
+        public override Color CheckPressedBackground => Hover;
     }
 }

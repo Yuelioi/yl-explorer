@@ -20,7 +20,8 @@ internal static class Program
         bool smoke = args.Length is 2 or 3 && args[0] == "--smoke-test";
         if (smoke) Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         ApplicationConfiguration.Initialize();
-        bool shell = args.Length > 0 && args[0] == "--shell-folder";
+        bool shellFolder = args.Length > 0 && args[0] == "--shell-folder";
+        bool shell = shellFolder;
         string[] locations = smoke ? [] : args;
         if (args is ["--open-home"])
         {
@@ -45,9 +46,9 @@ internal static class Program
                 locations.Take(Workspace.MaxTabs).Select(path => (string?)(shell || Workspace.ValidLocation(path) ? path :
                     Path.GetFullPath(Environment.ExpandEnvironmentVariables(path)))).ToArray();
             foreach (var path in paths)
-                if (!pipe.Forward(path))
+                if (!pipe.Forward(path, shellFolder))
                 {
-                    MessageBox.Show("已有窗口，但当前无法接收新标签。请在已有窗口中打开文件夹。",
+                    MessageBox.Show("已有窗口，但当前无法接收打开请求。请在已有窗口中打开文件夹。",
                         "月离文件管理器", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return 3;
                 }

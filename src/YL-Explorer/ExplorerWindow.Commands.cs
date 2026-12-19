@@ -32,8 +32,8 @@ internal sealed partial class ExplorerWindow
             _ => ready
         }, command => command switch
         {
-            FileCommand.Bookmarks => showBookmarks,
-            FileCommand.ShowTree => !left.Panel1Collapsed,
+            FileCommand.Bookmarks => BookmarksVisible,
+            FileCommand.ShowTree => TreeVisible,
             FileCommand.ShowPreview => PreviewVisible,
             FileCommand.ShowDetails => DetailsVisible,
             FileCommand.Checks => options.Checks,

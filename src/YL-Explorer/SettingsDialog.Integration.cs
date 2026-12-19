@@ -19,7 +19,7 @@ internal sealed partial class SettingsDialog
 
         Group("当前 Windows 账户");
         Add(Integration.WinE, "用 Win+E 启动月离文件管理器", "点击任务栏的资源管理器图标也可能启动本应用。");
-        Add(Integration.Folders, "文件夹和磁盘", "双击时用本应用打开。「在资源管理器中显示」不变。");
+        Add(Integration.Folders, "接管系统文件夹和磁盘", "从桌面等位置双击打开时，优先使用已有窗口。应用内双击始终在当前标签打开。");
         Add(Integration.Menu, "添加右键菜单", "在文件夹、磁盘和空白处添加「用月离文件管理器打开」。");
         Add(Integration.SignIn, "登录时启动", "登录 Windows 后自动启动月离文件管理器。");
         Caption(stack, "移动或删除便携版前，请先恢复这里已启用的设置。", Gap, y + 6, Body - 2 * Gap, 35, color: Muted).Anchor = Across;
@@ -76,7 +76,7 @@ internal sealed partial class SettingsDialog
             string prompt = kind switch
             {
                 Integration.WinE => "按 Win+E 时，月离文件管理器会打开「常规」中设置的起始位置，无需提前启动。\n点击任务栏的资源管理器图标也可能启动本应用。",
-                Integration.Folders => "双击文件夹或磁盘时，默认用月离文件管理器打开。如果已有窗口，会优先使用该窗口。",
+                Integration.Folders => "从桌面等位置双击文件夹或磁盘时，默认用月离文件管理器打开。已有窗口时使用当前标签，启用目录复用后会优先切换到已打开的目录。此设置不影响应用内双击。",
                 Integration.Menu => "将为文件夹、磁盘和文件夹背景添加「用月离文件管理器打开」。不会改变默认打开方式。",
                 _ => "下次登录 Windows 时，将自动启动这个位置的月离文件管理器。"
             };

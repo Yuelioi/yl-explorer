@@ -51,7 +51,7 @@ internal sealed partial class ExplorerPane(bool persistView = true) : Panel
         {
             awaitingFirstView = AppTheme.Dark && Visible;
             var bounds = BoundsForBrowser();
-            Check(((IObjectWithSite)browser).SetSite(new BrowserSite(() => SelectionChanged?.Invoke())));
+            Check(((IObjectWithSite)browser).SetSite(new BrowserSite(() => SelectionChanged?.Invoke(), OpenSelectedDirectory)));
             sited = true;
             // The browser creates its window border during Initialize.
             Check(browser.SetOptions(ShowFrames | NoBorder | (persistView ? 0 : NoPersistViewState)));
@@ -67,6 +67,20 @@ internal sealed partial class ExplorerPane(bool persistView = true) : Panel
             ReleaseBrowser();
             throw;
         }
+    }
+
+    // Handle a plain double-click/Enter before the Shell invokes the registered
+    // Directory or Drive verb. That verb would re-enter the app as a new launch.
+    internal bool OpenSelectedDirectory()
+    {
+        if (ModifierKeys != Keys.None || !IsHandleCreated || Disposing || IsDisposed) return false;
+        if (SelectedFolder(fileSystemOnly: true) is not { } path) return false;
+        // Return from the Shell callback before replacing its view.
+        BeginInvoke(() =>
+        {
+            if (!IsDisposed && !Disposing && browser != null) Navigate(path, false);
+        });
+        return true;
     }
 
     public void Navigate(string path, bool expandVariables = true)

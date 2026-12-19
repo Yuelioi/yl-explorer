@@ -18,15 +18,16 @@ internal sealed partial class SettingsDialog
         Group("外部工具");
         var panel = Row(190);
         tools.Columns.AddRange([new() { Text = "工具名称" }, new() { Text = "传入内容" }, new() { Text = "状态" }]);
+        AppTheme.StyleDetails(tools);
         tools.SetBounds(12, 12, panel.Width - 24, panel.Height - 24);
         panel.Controls.Add(tools);
         void SizeColumns()
         {
-            int width = tools.ClientSize.Width - LogicalToDeviceUnits(20);
+            int width = tools.ClientSize.Width;
             if (width <= 0) return;
             tools.Columns[0].Width = width / 2;
             tools.Columns[1].Width = width * 3 / 10;
-            tools.Columns[2].Width = width / 5;
+            tools.Columns[2].Width = width - tools.Columns[0].Width - tools.Columns[1].Width;
         }
         tools.SizeChanged += (_, _) => SizeColumns();
         SizeColumns();
@@ -49,11 +50,7 @@ internal sealed partial class SettingsDialog
             { MessageBox.Show(this, e.Message, "未能更改工具状态", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             RefreshTools();
         });
-        tools.SelectedIndexChanged += (_, _) =>
-        {
-            toggleTool.Enabled = SelectedTool != null;
-            toggleTool.Text = SelectedTool?.Disabled == true ? "启用" : "停用";
-        };
+        tools.SelectedIndexChanged += (_, _) => UpdateToolAction();
         ActionButton(actions, "保存并打开配置目录", actions.Width - 386, 11, 164, () =>
         {
             try
@@ -71,12 +68,18 @@ internal sealed partial class SettingsDialog
         ActionButton(previews, "重新检测", previews.Width - 118, 28, 100, RefreshTools);
     }
 
+    private void UpdateToolAction()
+    {
+        var selected = SelectedTool;
+        toggleTool.Enabled = selected != null;
+        toggleTool.AccessibleName = toggleTool.Text = selected?.Disabled == true ? "启用" : "停用";
+    }
+
     private void RefreshTools()
     {
         var previous = SelectedTool?.Command;
-        toggleTool.Enabled = false;
-        toggleTool.Text = "停用";
         tools.Items.Clear();
+        UpdateToolAction();
         toolStatus.Visible = true;
         try
         {

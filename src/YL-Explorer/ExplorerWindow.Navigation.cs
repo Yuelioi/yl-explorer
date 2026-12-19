@@ -2,13 +2,24 @@ namespace YLExplorer;
 
 internal sealed partial class ExplorerWindow
 {
+    private bool CanFollowFolder => !closing && Options.FollowFolder && TreeVisible && navigation.Visible;
+
+    // Shell tree selection can enumerate parents on the UI thread. Let the
+    // file view paint first and follow only the last folder in a navigation burst.
+    private void QueueFolderFollow()
+    {
+        if (closing) return;
+        followTimer.Stop();
+        if (CanFollowFolder && Active?.FolderPath != null) followTimer.Start();
+    }
+
     private void FocusAfterNavigation(ExplorerPane pane)
     {
         if (smoke || closing || !IsHandleCreated) return;
         BeginInvoke(() =>
         {
             if (!closing && !pane.IsDisposed && Active == pane && Form.ActiveForm == this &&
-                !address.Focused && !find.ContainsFocus && !navigation.ContainsFocus) pane.FocusFiles();
+                !address.Focused && !find.ContainsFocus && !left.Panel1.ContainsFocus) pane.FocusFiles();
         });
     }
 

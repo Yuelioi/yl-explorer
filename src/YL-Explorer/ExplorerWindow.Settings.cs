@@ -5,7 +5,8 @@ internal sealed partial class ExplorerWindow
     internal Preferences Options { get; private set; } = Preferences.Default;
     internal int TabCount => tabs.Count;
     private string CommandsDirectory => Path.Combine(Path.GetDirectoryName(workspacePath ?? Workspace.DefaultPath)!, "commands");
-    private WindowOptions ViewChoices => new(RestoreEnabled, showBookmarks, showTree, showPreview, showDetails, ribbon.Collapsed);
+    private WindowOptions ViewChoices => new(RestoreEnabled, showBookmarks, showTree, showPreview, showDetails,
+        ribbon.Collapsed, bookmarkLayout.OnLeft, tabLayout.OnLeft);
 
     private void NewTab() => OpenTab(Options.NewLocation(Current?.Location), false);
 
@@ -55,6 +56,7 @@ internal sealed partial class ExplorerWindow
             bookmarks.BackColor = AppTheme.Paper;
         columns.BackColor = AppTheme.Dark ? Color.FromArgb(46, 50, 56) : Color.FromArgb(235, 239, 244);
         bookmarks.ForeColor = AppTheme.Ink;
+        left.Panel1.BackColor = AppTheme.Paper;
         if (status.Owner != null) status.Owner.BackColor = AppTheme.Surface;
         status.ForeColor = AppTheme.Ink;
         preview.ApplyTheme();
@@ -67,14 +69,18 @@ internal sealed partial class ExplorerWindow
 
     private void SetPreferences(Preferences value)
     {
-        if (Options.ExpandComputer != value.ExpandComputer) navigation.ExpandComputer(value.ExpandComputer);
+        bool rootsChanged = navigation.Configure(value.HiddenNavigationItems, value.ExpandComputer);
+        bool followChanged = Options.FollowFolder != value.FollowFolder;
         Options = value;
+        if (rootsChanged || followChanged) QueueFolderFollow();
         if (AppTheme.Resolve(value.Theme) != AppTheme.Current) AppTheme.Configure(value.Theme);
         bool themeChanged = paintedTheme != AppTheme.Current;
         if (themeChanged)
         {
             paintedTheme = AppTheme.Current;
             navigation.ApplyTheme();
+            if (treeScroll != null) AppTheme.StyleExplorerControl(treeScroll);
+            if (treeAcross != null) AppTheme.StyleExplorerControl(treeAcross);
             foreach (var tab in tabs)
                 if (tab.Pane != null)
                 {
@@ -88,7 +94,7 @@ internal sealed partial class ExplorerWindow
         secondaryBar.Apply(value);
         ApplyPalette();
         MarkActive();
-        SetPaneState(navigationToggle, !left.Panel1Collapsed, value.WithHint("导航窗格", "Alt+N"));
+        SetPaneState(navigationToggle, TreeVisible, value.WithHint("导航窗格", "Alt+N"));
         SetPaneState(previewToggle, PreviewVisible, value.WithHint("预览窗格", "Alt+P"));
         BackColor = strip.BackColor;
         bool dark = AppTheme.Dark;
@@ -111,13 +117,14 @@ internal sealed partial class ExplorerWindow
         restoreTabs = view.Restore;
         foreach (var window in session?.Windows ?? [this]) window.SetPreferences(options);
         showBookmarks = view.Bookmarks;
+        bookmarkLayout = bookmarkLayout with { OnLeft = view.BookmarksOnLeft };
+        SetTabLayout(tabLayout with { OnLeft = view.TabsOnLeft });
         showTree = view.Tree;
         showPreview = view.Preview;
         showDetails = view.Details;
         preferRightInCompact = Compact && !showTree && (showPreview || showDetails);
         ribbon.SetCollapsed(view.Collapse);
         ArrangePanes();
-        if (showTree && options.FollowFolder && Active?.FolderPath is string folder) navigation.Follow(folder);
         RefreshPreview();
         UpdateCommands();
     }

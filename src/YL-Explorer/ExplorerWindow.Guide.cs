@@ -98,9 +98,17 @@ internal sealed partial class ExplorerWindow
             var strip = window.strip;
             (Control target, string name, string help) = Step switch
             {
+                0 when window.tabLayout.OnLeft => (strip.ToolsButton, "在左侧切换文件夹",
+                    "点击左侧的 ＋ 新建标签，拖动标签调整顺序。点击左上角应用图标，取消勾选「竖向标签栏」可切回顶部。"),
                 0 => (strip.NewTabButton, "用标签页切换文件夹",
                     "点 ＋ 新建标签页，拖动标签页调整顺序。误关时，右键点击任一标签页，选择「恢复关闭的标签」。"),
-                1 when window.showBookmarks => (window.bookmarks, "把常用文件夹放在一起",
+                1 when window.sidebar is { Visible: true, Top: >= 0 } side => (side, "把常用文件夹放在一起",
+                    "把标签页或文件夹拖到左侧的「书签」。右键点击「书签」新建分组，再把标签拖到分组上。"),
+                1 when window.sidebar is { Visible: true } => (window.star, "收藏常用文件夹",
+                    "点击星标收藏当前文件夹。把左侧导航滚到顶部，就能看到「书签」。"),
+                1 when window.SideBookmarks => (window.star, "收藏常用文件夹",
+                    "点击星标收藏当前文件夹。拉宽窗口或退出双栏，就能在左侧查看书签。"),
+                1 when window.bookmarks.Visible => (window.bookmarks, "把常用文件夹放在一起",
                     "把标签页拖到书签栏就能收藏。右键点击书签栏空白处新建分组，再把标签页拖到分组上，等它高亮后松手。"),
                 1 => (window.star, "收藏常用文件夹",
                     "点击星标收藏当前文件夹。点击左上角应用图标，勾选「书签栏」，就能新建分组并拖入标签页。"),
@@ -121,7 +129,8 @@ internal sealed partial class ExplorerWindow
             int row = P(70) + Math.Max(3 * Font.Height, lines) + P(10);
             int height = row + P(46);
             Point anchor = window.PointToClient(target.PointToScreen(new Point(
-                target == window.bookmarks ? P(70) : target.Width / 2, target.Height)));
+                target == window.bookmarks || target == window.sidebar ? P(70) : target.Width / 2,
+                target == window.sidebar ? window.sidebar.ItemHeight : target.Height)));
             int left = Math.Clamp(anchor.X - width / 2, P(4), window.ClientSize.Width - width - P(4));
             int top = Math.Min(anchor.Y, window.ClientSize.Height - height - P(4));
             int arrow = Math.Clamp(anchor.X - left, P(12), width - P(12));

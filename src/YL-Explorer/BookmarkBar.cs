@@ -22,6 +22,7 @@ internal sealed partial class BookmarkBar : ToolStrip
     public event Action<string[]>? OpenGroupRequested;
     public event Action? ManageRequested;
     public event Action<string>? Notice;
+    private event Action? Refreshed;
 
     public BookmarkBar(List<Favorite> favorites)
     {
@@ -145,6 +146,7 @@ internal sealed partial class BookmarkBar : ToolStrip
             }
         }
         finally { ResumeLayout(); }
+        Refreshed?.Invoke();
     }
 
     private static string ShortLabel(string name)
@@ -247,9 +249,9 @@ internal sealed partial class BookmarkBar : ToolStrip
         return menu;
     }
 
-    private void ShowActions(Favorite entry)
+    private void ShowActions(Favorite entry, Point? sidebarPoint = null)
     {
-        Point point = Cursor.Position;
+        Point point = sidebarPoint ?? Cursor.Position;
         popup?.Close();
         BeginInvoke(() =>
         {
@@ -272,8 +274,9 @@ internal sealed partial class BookmarkBar : ToolStrip
             menu.Items.Add(MoveMenu(entry));
             menu.Items.Add(new ToolStripSeparator());
             int index = parent.Children!.IndexOf(entry);
-            Add(parent == Root ? "向左移动" : "上移", () => MoveBookmark(entry, parent, index - 1), index > 0);
-            Add(parent == Root ? "向右移动" : "下移", () => MoveBookmark(entry, parent, index + 2), index + 1 < parent.Children.Count);
+            bool horizontal = parent == Root && sidebarPoint == null;
+            Add(horizontal ? "向左移动" : "上移", () => MoveBookmark(entry, parent, index - 1), index > 0);
+            Add(horizontal ? "向右移动" : "下移", () => MoveBookmark(entry, parent, index + 2), index + 1 < parent.Children.Count);
             menu.Items.Add(new ToolStripSeparator());
             if (entry.IsGroup) Add(GroupRemoval(entry), () => Dissolve(entry, FindForm()));
             else Add("移除书签", () => Remove(entry));
@@ -360,10 +363,15 @@ internal sealed partial class BookmarkBar : ToolStrip
         base.OnMouseUp(e);
         if (e.Button == MouseButtons.Right && GetItemAt(e.Location) is null or ToolStripLabel)
         {
-            var actions = CreatePopup();
-            AddBarCommands(actions.Items);
-            actions.Show(this, e.Location);
+            ShowBarCommands(this, e.Location);
         }
+    }
+
+    private void ShowBarCommands(Control owner, Point point)
+    {
+        var actions = CreatePopup();
+        AddBarCommands(actions.Items);
+        actions.Show(owner, point);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -372,10 +380,17 @@ internal sealed partial class BookmarkBar : ToolStrip
         if (e.Button != MouseButtons.Left || pressed == null || dragging != null) return;
         var size = SystemInformation.DragSize;
         if (Math.Abs(e.X - pressPoint.X) < size.Width && Math.Abs(e.Y - pressPoint.Y) < size.Height) return;
-        dragging = pressed;
+        var entry = pressed;
         pressed = null;
-        try { DoDragDrop(new DataObject(DragFormat, "move"), DragDropEffects.Move); }
-        finally { dragging = null; Mark(null); }
+        DragBookmark(this, entry);
+        Mark(null);
+    }
+
+    private static void DragBookmark(Control source, Favorite entry)
+    {
+        dragging = entry;
+        try { source.DoDragDrop(new DataObject(DragFormat, "move"), DragDropEffects.Move); }
+        finally { dragging = null; }
     }
 
     // The middle of a folder accepts children. Its two edges remain insertion slots.
@@ -444,6 +459,11 @@ internal sealed partial class BookmarkBar : ToolStrip
     {
         Mark(null);
         var (target, slot, _) = Hit(PointToClient(new Point(e.X, e.Y)).X);
+        DropBookmark(e, target, slot);
+    }
+
+    private void DropBookmark(DragEventArgs e, Favorite target, int? slot)
+    {
         e.Effect = Effect(e, target);
         if (e.Effect == DragDropEffects.None) return;
         if (dragging != null) MoveBookmark(dragging, target, slot);

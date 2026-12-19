@@ -64,6 +64,19 @@ internal sealed partial class ExplorerWindow
         if (!Same(CheckedDrive(), letter)) throw new InvalidOperationException("Address menu lost the current drive");
         await WaitUntil(() => Same(navigation.SelectedLocation(), letter),
             "Selecting a drive did not synchronize the folder view and navigation tree");
+        int driveTab = selected;
+        Select(original);
+        ToggleTree();
+        Select(tabs.FindIndex(t => t.Location == ExplorerPane.ThisPc));
+        if (TreeVisible || followTimer.Enabled || Active?.FolderPath != ExplorerPane.ThisPc)
+            throw new InvalidOperationException("Switching tabs with hidden navigation queued a tree update");
+        ToggleTree();
+        await WaitUntil(() => Same(navigation.SelectedLocation(), ExplorerPane.ThisPc),
+            "Showing navigation did not follow the active tab");
+        Select(original);
+        Select(driveTab);
+        await WaitUntil(() => Same(navigation.SelectedLocation(), letter),
+            "Rapid tab switches did not settle on the last folder");
         bool unexpectedBrowse = false;
         void OnTreeBrowse(string path, bool newTab) => unexpectedBrowse = true;
         navigation.Browse += OnTreeBrowse;
@@ -183,10 +196,12 @@ internal sealed partial class ExplorerWindow
         await WaitUntil(() => pane.Results?.Query == "*.md" && pane.Count(false) == 1, "Wildcard search failed");
         pane.ChangeSelection(SelectionChange.All);
         if (pane.SelectedFile() != Path.Combine(root, "周报.md")) throw new InvalidOperationException("Unexpected search result");
+        if (pane.OpenSelectedDirectory()) throw new InvalidOperationException("A file was handled as a directory");
         ClearSearch();
         await WaitUntil(() => pane.Results == null && Same(pane.FolderPath, root) && pane.Count(false) == 2, "Clear search lost the folder");
         pane.ChangeSelection(SelectionChange.All);
         if (pane.Count(true) != 2) throw new InvalidOperationException("Select all failed");
+        if (pane.OpenSelectedDirectory()) throw new InvalidOperationException("A multi-selection was handled as one directory");
         pane.ChangeSelection(SelectionChange.Invert);
         if (pane.Count(true) != 0) throw new InvalidOperationException("Invert all failed");
         // The item count can be ready while Shell is still resolving the individual children.
@@ -302,19 +317,100 @@ internal sealed partial class ExplorerWindow
                 throw new InvalidOperationException("Detaching did not transfer the live shell view");
             two.History(ExplorerPane.Back);
             await ExpectPath(live, sub);
+            one.SavePreferences(one.Options, one.ViewChoices with { BookmarksOnLeft = true });
             two.ToggleFavorite();
             if (!one.favorites.Any(f => Same(f.Path, sub))) throw new InvalidOperationException("Bookmarks were not shared");
+            if (one.sidebar == null || !one.sidebar.Visible || one.bookmarks.Visible ||
+                one.sidebar.RootNode.Nodes.Count != 1 || one.sidebar.RootNode.Nodes[0].Tag != two.bookmarks.Tree.Find(sub) ||
+                two.sidebar != null || !two.bookmarks.Visible)
+                throw new InvalidOperationException("Side and top bookmarks did not share the same entry");
+            one.PositionRows(0);
+            var side = one.sidebar;
+            int expandedTop = one.navigation.Top;
+            side.RootNode.Collapse();
+            if (!one.bookmarkLayout.Collapsed || one.navigation.Top != expandedTop - side.ItemHeight)
+                throw new InvalidOperationException("Collapsing bookmarks did not release their rows to the Shell");
+            side.RootNode.Expand();
+            if (one.bookmarkLayout.Collapsed || one.navigation.Top != expandedTop)
+                throw new InvalidOperationException("Expanding bookmarks displaced the Shell tree");
+            one.ToggleTree();
+            if (one.navigation.Visible || side.Visible || !one.left.Panel1Collapsed || one.BookmarksVisible ||
+                one.CaptureWorkspace().ShowTree || !one.CaptureWorkspace().ShowBookmarks)
+                throw new InvalidOperationException("Hiding navigation must collapse the whole pane and retain bookmark preferences");
+            one.ToggleTree();
+            if (!one.navigation.Visible || !side.Visible || !side.RootNode.IsExpanded || one.navigation.Top != expandedTop)
+                throw new InvalidOperationException("Restoring navigation lost the expanded bookmarks");
+            // Keep a short Shell tree underneath a bookmark wider than the viewport.
+            var roots = Enum.GetValues<NavigationItem>().Aggregate((a, b) => a | b);
+            one.navigation.Configure(roots & ~NavigationItem.Computer, false);
+            await WaitUntil(() => one.navigation.ScrollMetrics().Count > 0, "Expected a visible Shell row");
+            int origin = side.Left;
+            var wideGroup = new Favorite("", new string('宽', Favorite.MaxGroupLength), []);
+            one.favorites.Add(wideGroup);
+            one.bookmarks.Commit();
+            var bar = one.treeAcross!;
+            int distance = bar.Maximum + 1 - bar.LargeChange;
+            if (distance <= 1 || !bar.Visible || one.navigation.Top >= bar.Top)
+                throw new InvalidOperationException("The shared sidebar did not show both trees and a horizontal bar");
+            foreach (int x in new[] { distance / 2, distance, 0 })
+            {
+                bar.Value = x;
+                if (origin - side.Left != x || one.navigation.ScrollMetrics().Column - one.navigation.Left != x)
+                    throw new InvalidOperationException("Horizontal scrolling separated the bookmarks and Shell tree");
+            }
+            one.favorites.Remove(wideGroup);
+            one.navigation.Configure(roots, false);
+            int originalCount = one.favorites.Count;
+            int extra = one.left.Panel1.Height / side.ItemHeight + 4;
+            for (int i = 0; i < extra; i++)
+                one.favorites.Add(new Favorite("", i == extra - 1 ? new string('宽', Favorite.MaxGroupLength) : $"Group {i}", []));
+            one.bookmarks.Commit();
+            if (one.treeAcross is not { Visible: true } across || across.Bottom > one.left.Panel1.Height)
+                throw new InvalidOperationException("Long bookmarks did not expose a reachable horizontal scrollbar");
+            one.PositionRows(int.MaxValue);
+            if (one.treeScroll is not { Visible: true } || side.Top >= 0 || side.Bottom > across.Top)
+                throw new InvalidOperationException("Last bookmark could not be scrolled into view");
+            across.Value = across.Maximum - across.LargeChange + 1;
+            if (side.Left >= 0 || side.Left + side.RootNode.Nodes[^1].Bounds.Right > across.Right)
+                throw new InvalidOperationException("Horizontal scrolling failed to expose the end of a long bookmark");
+            one.favorites.RemoveRange(originalCount, extra);
+            one.bookmarks.Commit();
+            if (one.treeScroll.Visible || side.Top < 0 || across.Visible || side.Left < 0 ||
+                one.navigation.Left != 0 || one.navigation.ScrollMetrics().Column != 0)
+                throw new InvalidOperationException("Removing bookmarks left the root off screen");
+            one.navigation.Configure(one.Options.HiddenNavigationItems, one.Options.ExpandComputer);
+            one.ToggleBookmarks();
+            if (one.sidebar != null || !one.navigation.Visible || one.bookmarks.Visible)
+                throw new InvalidOperationException("Hiding side bookmarks displaced the folder tree");
+            one.ToggleBookmarks();
+            if (one.sidebar == null || !one.sidebar.Visible || one.bookmarks.Visible)
+                throw new InvalidOperationException("Showing bookmarks lost their side placement");
             one.OpenBookmarkGroup([root, sub, sub]);
             if (one.tabs.Count != 2 || one.Current?.Location != root || one.tabs[1].Pane != null)
                 throw new InvalidOperationException("Bookmark group did not deduplicate and open additional tabs lazily");
             one.CloseRange(0, true);
             if (one.tabs.Count != 1) throw new InvalidOperationException("Close right left a tab open");
+            var inPlace = one.Active;
+            one.SavePreferences(one.Options, one.ViewChoices with { TabsOnLeft = true });
+            if (!one.strip.Rail.Visible || one.strip.NewTabButton.Parent != one.strip.Rail ||
+                one.Active != inPlace || one.layout.Left < one.strip.Rail.Right || two.strip.Rail.Visible)
+                throw new InvalidOperationException("Moving tabs changed the current folder or another window");
+            one.SetTabLayout(new TabLayout(true, false, 213));
+            var expandedWidth = one.strip.Rail.Width;
+            one.ToggleTabRail();
+            if (one.strip.Rail.Width >= expandedWidth || one.Active != inPlace || !one.strip.Rail.Visible)
+                throw new InvalidOperationException("Collapsing tabs did not preserve the current view and icon rail");
+            one.ToggleTabRail();
+            if (one.strip.Rail.Width != expandedWidth || one.Active != inPlace)
+                throw new InvalidOperationException("Expanding tabs did not restore the chosen rail width");
+            one.ToggleTabRail();
             two.TransferTab(0, one, 0);
             if (session.Windows.Count != 1 || one.Active != live || !live.HasNativeView() || live.FindForm() != one)
                 throw new InvalidOperationException("Merging closed the destination or destroyed the view");
             one.NewWindow();
             var other = session.Windows[1];
             await ExpectPath(other.Active!, sub);
+            other.SavePreferences(other.Options, other.ViewChoices with { BookmarksOnLeft = false, TabsOnLeft = false });
             other.ribbon.SetCollapsed(true);
             other.ToggleDetails();
             other.OpenTab(root, false, query: "方案");
@@ -332,11 +428,24 @@ internal sealed partial class ExplorerWindow
                 throw new InvalidOperationException("Restoring multiple windows lost tabs or per-window settings");
             var secondary = next.Windows.First(w => w.showDetails);
             var primary = next.Windows.First(w => w != secondary);
+            if (primary.sidebar?.RootNode.Nodes.Count != 1 || primary.bookmarks.Visible ||
+                secondary.sidebar != null || !secondary.bookmarks.Visible)
+                throw new InvalidOperationException("Restored windows lost their individual bookmark placements");
+            if (primary.tabLayout != new TabLayout(true, true, 213) || !primary.strip.Rail.Visible ||
+                secondary.strip.Rail.Visible || secondary.strip.NewTabButton.Parent != secondary.strip)
+                throw new InvalidOperationException("Restoring multiple windows lost tab orientation, width or icon mode");
             await WaitUntil(() => secondary.Active?.Results?.Query == "方案" && secondary.find.Query == "方案",
                 "Saved search tab did not restore");
             secondary.CloseTab();
             await ExpectPath(secondary.Active!, sub);
             primary.Close();
+            var original = secondary.Active!;
+            if (!next.Receive(root, inPlace: true)) throw new InvalidOperationException("Folder handoff was unavailable");
+            await ExpectPath(original, root);
+            if (secondary.Active != original || secondary.TabCount != 1)
+                throw new InvalidOperationException("A routed directory created a new tab");
+            secondary.History(ExplorerPane.Back);
+            await ExpectPath(original, sub);
             if (!next.Receive(root)) throw new InvalidOperationException("Window handoff was unavailable");
             await WaitUntil(() => Same(secondary.Active?.FolderPath, root), "Closing a window broke handoff");
             secondary.Close();
@@ -359,6 +468,7 @@ internal sealed partial class ExplorerWindow
         {
             Home = location, NewTab = NewTabLocation.Current, PlaceNext = true, ReuseExternal = false,
             WheelSwitch = false, LastTab = LastTabAction.ReturnHome, ExpandComputer = false, FollowFolder = false,
+            HiddenNavigationItems = NavigationItem.QuickAccess | NavigationItem.Computer | NavigationItem.Network,
             Theme = BarTheme.Dark, TabWidth = 144, Shortcuts = new() { [TabAction.New] = Keys.Control | Keys.J }
         };
         if (!KeyMap.Valid(custom) || KeyMap.Problem(Keys.Control | Keys.W, TabAction.New, custom) == null ||
@@ -394,6 +504,12 @@ internal sealed partial class ExplorerWindow
                 first.SavePreferences(custom, first.ViewChoices with { Bookmarks = false, Preview = false, Collapse = true });
                 if (second.Options != custom || !second.showBookmarks || first.showBookmarks || !first.ribbon.Collapsed)
                     throw new InvalidOperationException("Global settings and per-window choices were mixed");
+                foreach (var window in session.Windows)
+                {
+                    window.navigation.Follow(ExplorerPane.ThisPc);
+                    if (Same(window.navigation.SelectedLocation(), ExplorerPane.ThisPc) || !Same(window.Active?.FolderPath, location))
+                        throw new InvalidOperationException("Hidden navigation root reappeared or changed the open folder");
+                }
                 first.AddExternal(location, false);
                 if (first.tabs.Count != 2) throw new InvalidOperationException("External duplicates were suppressed");
                 first.Select(0);
@@ -446,9 +562,13 @@ internal sealed partial class ExplorerWindow
                 var window = restart.Windows.Single();
                 await ExpectPath(window.Active!, location);
                 if (window.RestoreEnabled || window.Options.Theme != BarTheme.Dark || window.Options.TabWidth != 144 ||
+                    window.Options.HiddenNavigationItems != custom.HiddenNavigationItems ||
                     window.Options.WheelSwitch || window.Options.Binding(TabAction.New) != (Keys.Control | Keys.J))
                     throw new InvalidOperationException("Preferences were lost when session restore was disabled");
                 window.SavePreferences(Preferences.Default with { Home = Preferences.QuickAccess }, window.ViewChoices);
+                window.navigation.Follow(ExplorerPane.ThisPc);
+                await WaitUntil(() => Same(window.navigation.SelectedLocation(), ExplorerPane.ThisPc),
+                    "Restoring navigation items did not make This PC selectable");
                 window.NewTab();
                 await WaitUntil(() => window.Active?.HasNativeView() == true && window.Active.FolderPath != null,
                     "Quick access did not open in a new tab");

@@ -62,7 +62,7 @@ internal sealed partial class ExplorerPane
         return paths.ToArray();
     }
 
-    internal string? SelectedFolder()
+    internal string? SelectedFolder(bool fileSystemOnly = false)
     {
         string? result = null;
         if (Count(true) != 1) return null;
@@ -71,9 +71,11 @@ internal sealed partial class ExplorerPane
             if (items.GetItemAt(0, out var item) < 0) return;
             try
             {
-                const uint folder = 0x20000000;
-                if (item.GetAttributes(folder, out var attr) >= 0 && (attr & folder) != 0 &&
-                    item.GetDisplayName(ShellItems.ParsingName, out var path) >= 0)
+                const uint folder = 0x20000000, fileSystem = 0x40000000, stream = 0x00400000, link = 0x10000;
+                uint required = fileSystemOnly ? folder | fileSystem : folder;
+                uint mask = fileSystemOnly ? required | stream | link : required;
+                if (item.GetAttributes(mask, out var attr) >= 0 && (attr & mask) == required &&
+                    item.GetDisplayName(fileSystemOnly ? ShellItems.FileSystemPath : ShellItems.ParsingName, out var path) >= 0)
                     result = path;
             }
             finally { Marshal.ReleaseComObject(item); }

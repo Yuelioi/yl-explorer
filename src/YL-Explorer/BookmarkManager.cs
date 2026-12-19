@@ -58,12 +58,28 @@ internal sealed class BookmarkManager : Form
 
         list.Columns.Add("名称", 184);
         list.Columns.Add("位置", 364);
-        list.SizeChanged += (_, _) => list.Columns[1].Width = Math.Max(150, list.ClientSize.Width -
-            list.Columns[0].Width - SystemInformation.VerticalScrollBarWidth - 2);
-        var create = new Button { Text = "新建分组…", Dock = DockStyle.Fill };
+        AppTheme.StyleDetails(list);
+        void SizeLocation() => list.Columns[1].Width = Math.Max(LogicalToDeviceUnits(150),
+            list.ClientSize.Width - list.Columns[0].Width);
+        list.SizeChanged += (_, _) => SizeLocation();
+        list.ColumnWidthChanged += (_, e) => { if (e.ColumnIndex == 0) SizeLocation(); };
+        var create = new AppTheme.DialogButton { Text = "新建分组…", Dock = DockStyle.Fill };
         create.Click += (_, _) => CreateGroup(Current);
         grid.Controls.Add(create, 0, 0);
-        grid.Controls.Add(search, 1, 0);
+        if (AppTheme.Dark)
+        {
+            groups.HandleCreated += (_, _) => AppTheme.StyleExplorerControl(groups);
+            groups.BorderStyle = list.BorderStyle = BorderStyle.None;
+            search.BorderStyle = BorderStyle.None;
+            var field = new Panel { Dock = DockStyle.Fill, Padding = new Padding(7), BackColor = AppTheme.Surface };
+            field.Controls.Add(search);
+            field.Paint += (_, e) => ControlPaint.DrawBorder(e.Graphics, field.ClientRectangle,
+                search.Focused ? AppTheme.Accent : AppTheme.Line, ButtonBorderStyle.Solid);
+            search.GotFocus += (_, _) => field.Invalidate();
+            search.LostFocus += (_, _) => field.Invalidate();
+            grid.Controls.Add(field, 1, 0);
+        }
+        else grid.Controls.Add(search, 1, 0);
         grid.Controls.Add(groups, 0, 1);
         grid.Controls.Add(list, 1, 1);
         grid.Controls.Add(count, 0, 2);
@@ -71,7 +87,7 @@ internal sealed class BookmarkManager : Form
         var commands = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
         Button Action(string caption, Action click)
         {
-            var b = new Button { Text = caption, AutoSize = true, Height = 30, Padding = new Padding(5, 0, 5, 0) };
+            var b = new AppTheme.DialogButton { Text = caption, AutoSize = true, Height = 30, Padding = new Padding(5, 0, 5, 0) };
             b.Click += (_, _) => click();
             commands.Controls.Add(b);
             return b;

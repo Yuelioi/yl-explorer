@@ -111,8 +111,9 @@ namespace
 int wmain(int argc, wchar_t** argv)
 {
     bool installing = argc == 2 && wcscmp(argv[1], L"--check-runtime-ui") == 0;
-    bool silent = argc == 2 && (wcscmp(argv[1], L"--check-runtime") == 0 ||
-        wcscmp(argv[1], L"--restore-explorer-if-current") == 0);
+    bool silent = (argc >= 2 && wcsncmp(argv[1], L"--quicker-", 10) == 0) ||
+        (argc == 2 && (wcscmp(argv[1], L"--check-runtime") == 0 ||
+        wcscmp(argv[1], L"--restore-explorer-if-current") == 0));
     bool tried = false;
     for (;;)
     {

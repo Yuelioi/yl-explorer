@@ -17,10 +17,13 @@ dotnet run --project .\src\YL-Explorer -c Release --no-build
 
 ```powershell
 .\scripts\smoke.ps1
+.\scripts\test-quicker.ps1
 .\scripts\folder-routing.ps1 -Action Test
 pwsh -NoProfile -File .\scripts\test-windows-associations.ps1
 .\scripts\test-shell-launch.ps1
 ```
+
+`test-quicker.ps1` 用独立工作区和管道启动真实文件窗口，在普通权限的交互式 Windows 桌面上模拟 Quicker 客户端。测试构建的 `QUICKER_TEST` 仅用于隔离和延迟回执，不用于发行。手动验证时，在 Quicker 中选择实际发布的 EXE，分别检查连接、冷启动、双栏选择和文件定位。
 
 ## 构建轻量版
 

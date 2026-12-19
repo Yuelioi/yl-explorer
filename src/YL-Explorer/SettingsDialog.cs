@@ -179,7 +179,7 @@ internal sealed partial class SettingsDialog : Form
         for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == index;
         footer.Text = (SettingsPage)index switch
         {
-            SettingsPage.Integration => "系统设置按项生效，取消不会撤回已确认的操作。",
+            SettingsPage.Integration => "Quicker 开关保存后生效。Windows 集成确认后立即生效。",
             SettingsPage.Extensions => "外部工具的更改立即生效。",
             SettingsPage.Appearance => "标签栏位置、书签栏、功能区和右侧窗格仅调整当前窗口。",
             SettingsPage.Navigation => "侧栏项目在所有窗口生效。显示导航窗格仅影响当前窗口。",

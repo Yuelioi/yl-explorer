@@ -26,6 +26,7 @@ internal sealed record Preferences
     public bool MiddleOpen { get; init; } = true;
     public bool BlankUp { get; init; } = true;
     public bool ReuseExternal { get; init; } = true;
+    public bool QuickerEnabled { get; init; }
     public bool FollowFolder { get; init; } = true;
     public bool ExpandComputer { get; init; } = true;
     public NavigationItem HiddenNavigationItems { get; init; }

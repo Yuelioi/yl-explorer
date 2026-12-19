@@ -12,6 +12,8 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         public ExplorerPane? Pane;
         public string? SearchQuery, SearchDraft, Reveal;
         public int RevealRequest;
+        public readonly string Id = Guid.NewGuid().ToString("N");
+        public long SelectionRevision;
     }
 
     private readonly List<FolderTab> tabs = [];
@@ -463,6 +465,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
 
     private void ShowTab(int index)
     {
+        if (Current != tabs[index]) viewRevision++;
         var old = Active;
         selected = index;
         if (startupCreating) return;
@@ -480,6 +483,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
             };
             pane.SelectionChanged += () =>
             {
+                tab.SelectionRevision++;
                 if (pane.FindForm() is ExplorerWindow w && w.Current == tab) w.RefreshPreview();
             };
             pane.FolderChanged += () =>
@@ -492,6 +496,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
                 if (pane.FindForm() is not ExplorerWindow w) return;
                 if (w.Current == tab)
                 {
+                    w.viewRevision++;
                     w.status.Text = "";
                     w.SyncAddress();
                     w.RefreshPreview();

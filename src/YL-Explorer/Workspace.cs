@@ -20,8 +20,12 @@ internal sealed record Workspace(SavedTab[] Tabs, int Selected, Favorite[] Favor
     public const int MaxTabs = 48, MaxFavorites = 300, MaxWindows = 12;
     public static readonly Workspace Empty = new([], 0, [], CollapseRibbon: true);
 
+#if QUICKER_TEST
+    public static string DefaultPath => Path.Combine(AppContext.BaseDirectory, "test-workspace.json");
+#else
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Yueli", "YL-Explorer", "workspace.json");
+#endif
 
     public static bool ValidLocation(string? path) => !string.IsNullOrWhiteSpace(path) &&
         path.Length <= 32767 && (Path.IsPathFullyQualified(path) ||

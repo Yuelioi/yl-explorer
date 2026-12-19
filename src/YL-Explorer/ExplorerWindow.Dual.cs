@@ -161,6 +161,7 @@ internal sealed partial class ExplorerWindow
 
     private void CollapseSplit()
     {
+        viewRevision++;
         peer?.Pane?.Hide();
         peer = null;
         rightActive = false;
@@ -172,6 +173,7 @@ internal sealed partial class ExplorerWindow
     {
         if (switching || !Dual || rightSide == rightActive || closing) return;
         var next = peer!;
+        viewRevision++;
         peer = Current;
         selected = tabs.IndexOf(next);
         rightActive = rightSide;
@@ -210,6 +212,7 @@ internal sealed partial class ExplorerWindow
     {
         if (!Dual || (tab != peer && tab != Current)) return Current;
         var keep = tab == Current ? peer : Current;
+        viewRevision++;
         peer = null;
         rightActive = false;
         ArrangePanes();

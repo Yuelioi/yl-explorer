@@ -245,15 +245,17 @@ internal sealed partial class ExplorerPane(bool persistView = true) : Panel
     [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
     private sealed class NavigationEvents(ExplorerPane owner) : IExplorerBrowserEvents
     {
-        public int OnNavigationPending(nint id) => 0;
+        public int OnNavigationPending(nint id) { owner.Navigating = true; return 0; }
         public int OnViewCreated(nint view) => 0;
         public int OnNavigationComplete(nint id)
         {
+            owner.Navigating = false;
             owner.Arrived(id);
             return 0;
         }
         public int OnNavigationFailed(nint id)
         {
+            owner.Navigating = false;
             owner.travelStep = 0;
             owner.pendingSearch = null;
             owner.NavigationFailed?.Invoke("未能打开该文件夹");

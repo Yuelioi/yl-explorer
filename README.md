@@ -28,15 +28,19 @@
 
 原生文件列表的深色显示依赖 Windows 10 1903 及以上版本。高对比度模式和第三方预览插件可能使用自己的配色。
 
+## 与 Quicker 配合使用
+
+可以在「设置 → 系统集成」开启 Quicker，保存后复制程序路径。打开 Quicker 的「接入其他资源管理器」，添加这个程序。动作可以打开目录、定位文件、读取当前栏的选中项，或在指定标签中切换目录和选区。详见[连接步骤与授权范围](docs/usage.md#连接-quicker)。
+
 ## 选择下载文件
 
 适用于 **Windows 10 及以上 x64**。轻量版使用系统安装的 .NET 桌面运行时，便携程序不到 1 MB。
 
-| 想怎么使用 | 0.9.0 下载 | 说明 |
+| 想怎么使用 | 0.9.1 下载 | 说明 |
 | --- | --- | --- |
-| 先试用 | [便携版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.0/YL-Explorer-0.9.0-win-x64-lite.exe) | 单文件，双击运行 |
-| 安装到当前账户 | [安装版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.0/YL-Explorer-0.9.0-win-x64-lite-setup.exe) | 提供开始菜单快捷方式和卸载入口 |
-| 核对下载文件 | [SHA256SUMS.txt](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.0/SHA256SUMS.txt) | 和 PowerShell 的 `Get-FileHash` 结果比对 |
+| 先试用 | [便携版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.1/YL-Explorer-0.9.1-win-x64-lite.exe) | 单文件，双击运行 |
+| 安装到当前账户 | [安装版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.1/YL-Explorer-0.9.1-win-x64-lite-setup.exe) | 提供开始菜单快捷方式和卸载入口 |
+| 核对下载文件 | [SHA256SUMS.txt](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.1/SHA256SUMS.txt) | 和 PowerShell 的 `Get-FileHash` 结果比对 |
 
 轻量版需要 [.NET 10 桌面运行时](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)。如果出现运行时提示，点「前往微软下载」，选择 **.NET 桌面运行时 → Windows x64**，装好后回到提示窗口点「重新检测」。当前程序和安装包均未签名，请确认下载来源后再运行。
 

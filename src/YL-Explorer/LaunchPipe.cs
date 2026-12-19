@@ -17,12 +17,25 @@ internal sealed class LaunchPipe : IDisposable
     private bool owner;
     public bool IsPrimary => owner;
 
+    internal static string SessionName
+    {
+        get
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            using var process = Process.GetCurrentProcess();
+            var name = "YL-Explorer.1." + identity.User!.Value + "." + process.SessionId;
+#if QUICKER_TEST
+            name += ".test." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Encoding.GetBytes(AppContext.BaseDirectory)));
+#endif
+            return name;
+        }
+    }
+
     public LaunchPipe(string? testName = null)
     {
         if (testName != null) { name = testName; return; }
-        using var identity = WindowsIdentity.GetCurrent();
-        using var process = Process.GetCurrentProcess();
-        name = "YL-Explorer.1." + identity.User!.Value + "." + process.SessionId;
+        name = SessionName;
         gate = new Mutex(false, @"Local\" + name);
         try { owner = gate.WaitOne(0); }
         catch (AbandonedMutexException) { owner = true; }

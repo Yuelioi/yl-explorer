@@ -1,7 +1,7 @@
 namespace YLExplorer;
 
 // One message loop and one writer per workspace. Closing the first window must not close its peers.
-internal sealed class ExplorerSession(string path, bool testing = false) : ApplicationContext
+internal sealed partial class ExplorerSession(string path, bool testing = false) : ApplicationContext
 {
     private readonly List<ExplorerWindow> windows = [];
     private bool starting, exiting;
@@ -15,6 +15,8 @@ internal sealed class ExplorerSession(string path, bool testing = false) : Appli
     internal void Start(string[] args, bool shell)
     {
         var (state, recovered) = Workspace.Read(path);
+        if (recovered && state.Options is { QuickerEnabled: true } restored)
+            state = state with { Options = restored with { QuickerEnabled = false } };
         AppTheme.Configure((state.Options ?? Preferences.Default).Theme);
         Favorites.AddRange(state.Favorites);
         RestoreTabs = state.RestoreTabs;

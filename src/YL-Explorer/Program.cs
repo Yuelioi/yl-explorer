@@ -5,6 +5,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--quicker-fm", ..]) return QuickerBridge.Run(args);
+        if (args is ["--quicker-launch"]) return QuickerBridge.Launch();
+        bool quickerStart = args is ["--quicker-start"];
+        if (quickerStart) args = [];
         // The lite installer starts its staged EXE before replacing an existing install.
         // Reaching Main verifies both shared frameworks without opening a workspace.
         if (args is ["--check-runtime" or "--check-runtime-ui"]) return 0;
@@ -42,6 +46,7 @@ internal static class Program
         using var pipe = smoke ? null : new LaunchPipe();
         if (pipe is { IsPrimary: false })
         {
+            if (quickerStart) return 0;
             string?[] paths = locations.Length == 0 ? [null] :
                 locations.Take(Workspace.MaxTabs).Select(path => (string?)(shell || Workspace.ValidLocation(path) ? path :
                     Path.GetFullPath(Environment.ExpandEnvironmentVariables(path)))).ToArray();
@@ -59,6 +64,7 @@ internal static class Program
         {
             using var session = new ExplorerSession(Workspace.DefaultPath);
             session.Start(locations, shell);
+            using var quicker = new QuickerBridge(session);
             pipe!.Listen(session.Receive);
             Application.Run(session);
             return Environment.ExitCode;

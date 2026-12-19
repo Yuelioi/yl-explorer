@@ -23,6 +23,26 @@ internal sealed partial class SettingsDialog
         Add(Integration.Menu, "添加右键菜单", "在文件夹、磁盘和空白处添加「用月离文件管理器打开」。");
         Add(Integration.SignIn, "登录时启动", "登录 Windows 后自动启动月离文件管理器。");
         Caption(stack, "移动或删除便携版前，请先恢复这里已启用的设置。", Gap, y + 6, Body - 2 * Gap, 35, color: Muted).Anchor = Across;
+        y += 41;
+        Group("Quicker");
+        Toggle("允许 Quicker 访问文件窗口", options.QuickerEnabled,
+            value => options = options with { QuickerEnabled = value },
+            "开启后，同一账户的本地程序可读取目录和选中项、切换目录并更改选区。");
+        var help = Row(88);
+        Caption(help, "在 Quicker 设置中打开「接入其他资源管理器」，添加下方程序并测试连接。",
+            18, 2, help.Width - 36, 40, color: Muted).Anchor = Across;
+        var path = new TextBox { ReadOnly = true, Text = Application.ExecutablePath, AccessibleName = "程序路径",
+            BackColor = AppTheme.Paper, ForeColor = AppTheme.Ink, BorderStyle = BorderStyle.None,
+            Bounds = new(22, 50, help.Width - 154, 25), Anchor = Across };
+        help.Controls.Add(path);
+        ActionButton(help, "复制路径", help.Width - 114, 42, 96, () =>
+        {
+            try { Clipboard.SetText(path.Text); }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                MessageBox.Show(this, "剪贴板正忙，请稍后重试。", "未能复制路径", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        });
     }
 
     private void RefreshIntegration()

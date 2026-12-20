@@ -111,6 +111,12 @@ internal sealed partial class ExplorerWindow
 
     private void TestTabOverflow()
     {
+        if (TabFinder.VisibleRows(33, 0, 1090, 44) != 24 ||
+            TabFinder.VisibleRows(33, 20, 437, 44) != 9 ||
+            TabFinder.VisibleRows(0, 0, 0, 44) != 1 ||
+            TabFinder.VisibleRows(3, 12, 900, 44) != 3 ||
+            new[] { 8, 12, 20 }.Any(limit => TabFinder.VisibleRows(33, limit, 1500, 44) != limit))
+            throw new InvalidOperationException("Search results ignored the configured or available space");
         using var bar = new TabStrip { Size = new Size(ScalePx(670), strip.Height) };
         var items = Enumerable.Range(1, 14).Select(i => ("素材", Path.Combine(Path.GetTempPath(),
             $"系列 {i}", "素材"), false, false)).ToArray();
@@ -398,11 +404,11 @@ internal sealed partial class ExplorerWindow
                 one.navigation.Left != 0 || one.navigation.ScrollMetrics().Column != 0)
                 throw new InvalidOperationException("Removing bookmarks left the root off screen");
             one.navigation.Configure(one.Options.HiddenNavigationItems, one.Options.ExpandComputer);
-            one.ToggleBookmarks();
-            if (one.sidebar != null || !one.navigation.Visible || one.bookmarks.Visible)
+            const Keys bookmarkKey = Keys.Control | Keys.Shift | Keys.B;
+            if (!one.HandleShortcut(bookmarkKey) || one.sidebar != null || !one.navigation.Visible || one.bookmarks.Visible ||
+                !one.bookmarkLayout.OnLeft || !two.bookmarks.Visible)
                 throw new InvalidOperationException("Hiding side bookmarks displaced the folder tree");
-            one.ToggleBookmarks();
-            if (one.sidebar == null || !one.sidebar.Visible || one.bookmarks.Visible)
+            if (!one.HandleShortcut(bookmarkKey) || one.sidebar == null || !one.sidebar.Visible || one.bookmarks.Visible)
                 throw new InvalidOperationException("Showing bookmarks lost their side placement");
             one.OpenBookmarkGroup([root, sub, sub]);
             if (one.tabs.Count != 2 || one.Current?.Location != root || one.tabs[1].Pane != null)
@@ -494,8 +500,53 @@ internal sealed partial class ExplorerWindow
         File.Delete(stateFile + ".bak");
     }
 
+    private static void TestProfileDirectory(string scratch)
+    {
+        string root = Path.Combine(scratch, "profile-" + Guid.NewGuid().ToString("N"));
+        var original = Directory.CreateDirectory(Path.Combine(root, "account")).FullName;
+        var target = Directory.CreateDirectory(Path.Combine(root, "办公 数据")).FullName;
+        string path = Path.Combine(original, "workspace.json");
+        var profiles = new ProfileStore(path);
+        try
+        {
+            var workspace = new Workspace(Enumerable.Range(0, 24).Select(i =>
+                new SavedTab(Path.Combine(root, "项目 " + i), i == 0)).ToArray(), 17, [new Favorite(root, "项目")],
+                Options: Preferences.Default with { TabSearchRows = 20 });
+            workspace.Save(path);
+            string tools = Directory.CreateDirectory(Path.Combine(original, "commands")).FullName;
+            File.WriteAllText(Path.Combine(tools, "test.json.disabled"), "{}");
+            string moved = profiles.Migrate(path, target, workspace);
+            if (!Same(profiles.Resolve(), moved) || !File.Exists(Path.Combine(target, ProfileStore.Shortcut)) ||
+                !File.Exists(Path.Combine(target, "commands", "test.json.disabled")) || !File.Exists(path))
+                throw new InvalidOperationException("Incomplete configuration migration");
+            try
+            {
+                profiles.Migrate(path, target, Workspace.Empty);
+                throw new InvalidOperationException("An existing profile was overwritten");
+            }
+            catch (IOException) { }
+            // Simulate a restored system drive. Re-selecting the saved folder must never create a blank session.
+            File.Delete(Path.Combine(original, "profile.txt"));
+            if (!Same(profiles.Resolve(), path)) throw new InvalidOperationException("Unexpected profile location");
+            profiles.Select(ProfileStore.Existing(target));
+            var (restored, recovered) = Workspace.Read(profiles.Resolve());
+            if (recovered || restored.Tabs.Length != 24 || restored.Selected != 17 || !restored.Tabs[0].Pinned ||
+                restored.Favorites.Single().Path != root || restored.Options?.TabSearchRows != 20)
+                throw new InvalidOperationException("Restoring the selected profile lost data");
+            Directory.Move(target, target + "-offline");
+            try
+            {
+                profiles.Resolve();
+                throw new InvalidOperationException("An unavailable profile was silently replaced");
+            }
+            catch (IOException) { }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private static async Task TestPreferences(string scratch)
     {
+        TestProfileDirectory(scratch);
         string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (Application.ProductName != "YL-Explorer" ||
             !Same(Workspace.DefaultPath, Path.Combine(appData, "Yueli", Application.ProductName, "workspace.json")))
@@ -508,7 +559,10 @@ internal sealed partial class ExplorerWindow
             WheelSwitch = false, LastTab = LastTabAction.ReturnHome, ExpandComputer = false, FollowFolder = false,
             HiddenNavigationItems = NavigationItem.QuickAccess | NavigationItem.Computer | NavigationItem.Network |
                 NavigationItem.DesktopFolders,
-            Theme = BarTheme.Dark, TabWidth = 144, Shortcuts = new() { [TabAction.New] = Keys.Control | Keys.J }
+            Theme = BarTheme.Dark, TabWidth = 144, Shortcuts = new()
+            {
+                [TabAction.New] = Keys.Control | Keys.J, [TabAction.ToggleBookmarks] = Keys.Control | Keys.Shift | Keys.J
+            }
         };
         if (!KeyMap.Valid(custom) || KeyMap.Problem(Keys.Control | Keys.W, TabAction.New, custom) == null ||
             KeyMap.Problem(Keys.Control | Keys.C, TabAction.New, custom) == null ||
@@ -535,7 +589,7 @@ internal sealed partial class ExplorerWindow
                 await ExpectPath(first.Active!, location);
                 // A closing owner can release the dialog before the caller leaves its using scope.
                 using (var dialog = new SettingsDialog(first.Options, first.ViewChoices, first.CommandsDirectory,
-                    (_, _) => throw new InvalidOperationException("Closing settings saved changes"),
+                    (_, _, _) => throw new InvalidOperationException("Closing settings saved changes"),
                     _ => throw new InvalidOperationException("Opening settings changed Quicker access")))
                 {
                     // Exercise horizontal anchoring at 2x. The monitor DPI (and thus the
@@ -585,6 +639,10 @@ internal sealed partial class ExplorerWindow
                 first.SavePreferences(custom, first.ViewChoices with { Bookmarks = false, Preview = false, Collapse = true });
                 if (second.Options != custom || !second.showBookmarks || first.showBookmarks || !first.ribbon.Collapsed)
                     throw new InvalidOperationException("Global settings and per-window choices were mixed");
+                if (first.HandleShortcut(Keys.Control | Keys.Shift | Keys.B) ||
+                    !first.HandleShortcut(Keys.Control | Keys.Shift | Keys.J) || !first.bookmarks.Visible ||
+                    !first.HandleShortcut(Keys.Control | Keys.Shift | Keys.J) || first.showBookmarks)
+                    throw new InvalidOperationException("Bookmark bar ignored its custom binding");
                 foreach (var window in session.Windows)
                 {
                     window.navigation.Follow(ExplorerPane.ThisPc);
@@ -603,13 +661,15 @@ internal sealed partial class ExplorerWindow
                 {
                     Shortcuts = new(custom.Shortcuts)
                     {
-                        [TabAction.Close] = Keys.None, [TabAction.Next] = Keys.None, [TabAction.SaveBookmark] = Keys.None
+                        [TabAction.Close] = Keys.None, [TabAction.Next] = Keys.None, [TabAction.SaveBookmark] = Keys.None,
+                        [TabAction.ToggleBookmarks] = Keys.None
                     }
                 };
                 if (!KeyMap.Valid(limited) || KeyMap.Problem(Keys.Control | Keys.W, TabAction.New, limited) != null)
                     throw new InvalidOperationException("Disabled bindings still reserve their previous keys");
                 first.SavePreferences(limited, first.ViewChoices);
                 if (first.HandleShortcut(Keys.Control | Keys.W) || first.HandleShortcut(Keys.Control | Keys.Tab) ||
+                    first.HandleShortcut(Keys.Control | Keys.Shift | Keys.B) || first.HandleShortcut(Keys.Control | Keys.Shift | Keys.J) ||
                     first.HandleShortcut(Keys.Control | Keys.D) || second.Options.Hint(TabAction.Close) != "" ||
                     !second.Options.Enabled(TabAction.New))
                     throw new InvalidOperationException("Individual shortcut opt-out was ignored");

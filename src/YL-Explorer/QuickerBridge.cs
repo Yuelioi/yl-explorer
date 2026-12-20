@@ -64,7 +64,11 @@ internal sealed class QuickerBridge : IDisposable
                     if (request.Op == "views" && request.Target == null) return Output(request.Ok(new { items = Array.Empty<object>() }));
                     throw new QuickerError("notRunning", "请先打开 YL-Explorer。");
                 }
-                var (workspace, recovered) = Workspace.Read(Workspace.DefaultPath);
+                string pathToWorkspace;
+                try { pathToWorkspace = ProfileStore.User.Resolve(); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+                { throw QuickerError.Denied("无法读取配置目录。请在 YL-Explorer 中检查配置位置后重试。"); }
+                var (workspace, recovered) = Workspace.Read(pathToWorkspace);
                 if (recovered) throw QuickerError.Denied("无法从当前配置确认授权。请打开 YL-Explorer，在「设置 → 系统集成」中重新开启 Quicker 访问。");
                 if (workspace.Options?.QuickerEnabled != true) throw QuickerError.Disabled();
                 _ = request.Paths();

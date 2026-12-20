@@ -24,12 +24,48 @@ internal static class Program
         bool smoke = args.Length is 2 or 3 && args[0] == "--smoke-test";
         if (smoke) Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         ApplicationConfiguration.Initialize();
+        bool profile = args is ["--profile", _];
         bool shellFolder = args.Length > 0 && args[0] == "--shell-folder";
         bool shell = shellFolder;
-        string[] locations = smoke ? [] : args;
+        string[] locations = smoke || profile ? [] : args;
+        using var pipe = smoke ? null : new LaunchPipe();
+        if (profile && !pipe!.IsPrimary)
+        {
+            MessageBox.Show("请先在「文件」菜单中选择「退出所有窗口」，再用配置目录里的快捷方式启动。",
+                "切换配置目录", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 2;
+        }
+        string workspace = Workspace.DefaultPath;
+        if (!smoke)
+        {
+            try
+            {
+                if (profile)
+                {
+                    workspace = ProfileStore.Existing(args[1]);
+                    if (ReferenceEquals(Workspace.Read(workspace).State, Workspace.Empty))
+                        throw new IOException("该目录没有可读取的工作区。请检查配置文件及其备份。");
+                    if (!ProfileStore.User.IsSelected(workspace))
+                    {
+                        if (MessageBox.Show($"将从下列位置恢复标签、书签、外部工具和授权设置，之后启动也会使用此配置。请仅使用自己的配置。\n\n{workspace}",
+                            "使用这份配置？", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK)
+                            return 0;
+                        ProfileStore.User.Select(workspace);
+                    }
+                }
+                else workspace = ProfileStore.User.Resolve();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                if (!quickerStart)
+                    MessageBox.Show($"{e.Message}\n\n请恢复磁盘或从正确配置目录中的快捷方式启动。", "无法加载配置",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 2;
+            }
+        }
         if (args is ["--open-home"])
         {
-            var home = (Workspace.Read(Workspace.DefaultPath).State.Options ?? Preferences.Default).Home;
+            var home = (Workspace.Read(workspace).State.Options ?? Preferences.Default).Home;
             locations = [home];
             shell = true;
         }
@@ -43,7 +79,6 @@ internal static class Program
             locations = [folder];
         }
 
-        using var pipe = smoke ? null : new LaunchPipe();
         if (pipe is { IsPrimary: false })
         {
             if (quickerStart) return 0;
@@ -62,8 +97,13 @@ internal static class Program
 
         if (!smoke)
         {
-            using var session = new ExplorerSession(Workspace.DefaultPath);
-            session.Start(locations, shell);
+            using var session = new ExplorerSession(workspace);
+            try { session.Start(locations, shell); }
+            catch (IOException e)
+            {
+                if (!quickerStart) MessageBox.Show(e.Message, "无法启动 YL-Explorer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 2;
+            }
             using var quicker = new QuickerBridge(session);
             pipe!.Listen(session.Receive);
             Application.Run(session);

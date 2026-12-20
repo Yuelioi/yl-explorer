@@ -3,6 +3,8 @@ namespace YLExplorer;
 // One message loop and one writer per workspace. Closing the first window must not close its peers.
 internal sealed partial class ExplorerSession(string path, bool testing = false) : ApplicationContext
 {
+    internal string WorkspacePath { get; private set; } = path;
+    private readonly ProfileStore profiles = testing ? new ProfileStore(path) : ProfileStore.User;
     private readonly List<ExplorerWindow> windows = [];
     private bool starting, exiting;
     private ExplorerWindow? recent;
@@ -15,7 +17,9 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
 
     internal void Start(string[] args, bool shell)
     {
-        var (state, recovered) = Workspace.Read(path);
+        var (state, recovered) = Workspace.Read(WorkspacePath);
+        if (ReferenceEquals(state, Workspace.Empty) && WorkspacePath != Workspace.DefaultPath && !testing)
+            throw new IOException($"无法读取配置文件及其备份，请检查文件或访问权限。\n{WorkspacePath}");
         if (recovered && state.Options is { } restored)
             state = state with { Options = restored with { QuickerEnabled = false, EnhancedFolderRouting = false } };
         AppTheme.Configure((state.Options ?? Preferences.Default).Theme);
@@ -64,7 +68,7 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
 
     private ExplorerWindow Open(Workspace state, string[] args, bool shell, bool recovered, ExplorerWindow.FolderTab? incoming = null)
     {
-        var form = new ExplorerWindow(args, testing, shell, path, this);
+        var form = new ExplorerWindow(args, testing, shell, WorkspacePath, this);
         windows.Add(form);
         form.SetPlacement(state.Position);
         form.Activated += (_, _) => recent = form;
@@ -130,7 +134,7 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
         catch (InvalidOperationException) { return false; }
     }
 
-    internal void Save(ExplorerWindow sender, bool closing)
+    internal void Save(ExplorerWindow sender, bool closing, string? newDirectory = null)
     {
         if (starting || exiting || windows.Count == 0) return;
         var keeping = windows.Where(w => !closing || windows.Count == 1 || w != sender).ToArray();
@@ -138,7 +142,14 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
         var state = primary.CaptureWorkspace();
         var others = keeping.Where(w => w != primary).Select(w => w.CaptureWorkspace().Window()).ToArray();
         if (!RestoreTabs) state = state with { Tabs = [], Selected = 0 };
-        (state with { OtherWindows = RestoreTabs ? others : null, RestoreTabs = RestoreTabs }).Save(path);
+        state = state with { OtherWindows = RestoreTabs ? others : null, RestoreTabs = RestoreTabs };
+        if (newDirectory != null) WorkspacePath = profiles.Migrate(WorkspacePath, newDirectory, state);
+        else
+        {
+            if (!testing && WorkspacePath != Workspace.DefaultPath && !Directory.Exists(Path.GetDirectoryName(WorkspacePath)))
+                throw new IOException("配置目录不可用，请检查磁盘或文件夹。");
+            state.Save(WorkspacePath);
+        }
     }
 
     internal void ExitAll()

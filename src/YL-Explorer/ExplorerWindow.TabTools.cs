@@ -122,14 +122,23 @@ internal sealed partial class ExplorerWindow
                         results.SelectedIndex = term.Length == 0 ? Math.Max(0, window.selected) : 0;
                 }
                 finally { results.EndUpdate(); }
-                int rows = Math.Clamp(results.Items.Count, 1, 7);
-                int height = input.Bottom + 2 + rows * results.ItemHeight;
+                int chrome = input.Bottom + 2;
+                int limit = window.Options.TabSearchRows;
+                int bottom = Math.Min(area.Bottom, window.PointToScreen(new Point(0, window.ClientSize.Height)).Y);
+                int rows = VisibleRows(results.Items.Count, limit, bottom - origin.Y - chrome, results.ItemHeight);
+                int height = Math.Min(area.Height, chrome + rows * results.ItemHeight);
                 Bounds = new Rectangle(Math.Clamp(origin.X, area.Left, area.Right - width),
                     Math.Max(area.Top, Math.Min(origin.Y, area.Bottom - height)), width, height);
-                empty.Bounds = results.Bounds = new Rectangle(1, input.Bottom + 1, width - 2, rows * results.ItemHeight);
+                empty.Bounds = results.Bounds = new Rectangle(1, input.Bottom + 1, width - 2, Math.Max(1, height - chrome));
                 empty.Visible = results.Items.Count == 0;
                 results.Visible = results.Items.Count > 0;
             }
+        }
+
+        internal static int VisibleRows(int count, int limit, int space, int itemHeight)
+        {
+            int available = Math.Max(1, space / itemHeight);
+            return Math.Clamp(count, 1, limit == 0 ? available : Math.Min(limit, available));
         }
 
         private void DrawResult(object? sender, DrawItemEventArgs e)

@@ -713,7 +713,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         menu.Items.Add(split);
         var bar = MenuItem("书签栏", ToggleBookmarks);
         bar.Checked = BookmarksVisible;
-        if (Options.ShortcutsEnabled) bar.ShortcutKeyDisplayString = "Ctrl+Shift+B";
+        bar.ShortcutKeyDisplayString = Options.Hint(TabAction.ToggleBookmarks);
         menu.Items.Add(bar);
         var saved = new ToolStripMenuItem("书签");
         bookmarks.FillBookmarks(saved, menu, Current?.Location, ToggleFavorite);
@@ -947,7 +947,6 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         switch (chord)
         {
             case Keys.Control | Keys.Oemcomma: ShowSettings(); return true;
-            case Keys.Control | Keys.Shift | Keys.B: ToggleBookmarks(); return true;
             case Keys.Alt | Keys.N: ToggleTree(); return true;
             case Keys.Alt | Keys.P: TogglePreview(); return true;
             case Keys.Alt | Keys.Shift | Keys.P: ToggleDetails(); return true;

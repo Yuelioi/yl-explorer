@@ -26,7 +26,9 @@ internal static partial class BookmarkBackup
 
     internal static void Export(BookmarkTree tree, string file)
     {
-        if (string.Equals(Path.GetFullPath(file), Workspace.DefaultPath, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(Path.GetFileName(file), "workspace.json", StringComparison.OrdinalIgnoreCase) &&
+            (string.Equals(Path.GetFullPath(file), Workspace.DefaultPath, StringComparison.OrdinalIgnoreCase) ||
+             ProfileStore.User.IsSelected(Path.GetFullPath(file))))
             throw new InvalidDataException("不能覆盖正在使用的工作区。请另选文件名。");
 
         static Entry Encode(Favorite node) => node.Children is { } children

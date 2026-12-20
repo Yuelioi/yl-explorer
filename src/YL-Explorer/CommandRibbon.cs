@@ -83,7 +83,7 @@ internal sealed class CommandRibbon : Panel
             new(FileCommand.Sort, "排序方式", FluentIcons.ArrowSort20, "当前视图"),
             new(FileCommand.Group, "分组依据", FluentIcons.Stack20, "当前视图"),
             new(FileCommand.Checks, "项目复选框", FluentIcons.CheckboxChecked16, "显示", Rows: 2),
-            new(FileCommand.Bookmarks, "书签栏", FluentIcons.Star16, "显示", "切换书签栏", AppKey: "Ctrl+Shift+B"),
+            new(FileCommand.Bookmarks, "书签栏", FluentIcons.Star16, "显示", "切换书签栏"),
             new(FileCommand.Options, "选项", FluentIcons.Settings20, "显示", "打开 Windows 文件夹选项，可设置扩展名和隐藏项目")
         ]
     ];
@@ -150,10 +150,14 @@ internal sealed class CommandRibbon : Panel
     }
 
     private bool shortcutsEnabled = true;
+    private string bookmarkKey = Preferences.Default.Hint(TabAction.ToggleBookmarks);
 
-    internal void ApplyShortcuts(bool enabled)
+    internal void ApplyShortcuts(Preferences options)
     {
-        if (shortcutsEnabled == enabled) return;
+        bool enabled = options.ShortcutsEnabled;
+        string key = options.Hint(TabAction.ToggleBookmarks);
+        if (shortcutsEnabled == enabled && bookmarkKey == key) return;
+        bookmarkKey = key;
         shortcutsEnabled = enabled;
         foreach (var tab in tabs)
             tips.SetToolTip(tab, tab.AccessibleName = enabled ? (string)tab.Tag! : tab.Text);
@@ -164,7 +168,8 @@ internal sealed class CommandRibbon : Panel
     private void UpdateHint(ActionButton button)
     {
         var item = button.Item;
-        var suffix = shortcutsEnabled && item.AppKey != null ? $"（{item.AppKey}）" : "";
+        string? key = item.Command == FileCommand.Bookmarks ? bookmarkKey : item.AppKey;
+        var suffix = shortcutsEnabled && !string.IsNullOrEmpty(key) ? $"（{key}）" : "";
         tips.SetToolTip(button, (item.Hint ?? item.Label) + suffix);
     }
 

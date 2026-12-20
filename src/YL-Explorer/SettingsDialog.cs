@@ -2,14 +2,15 @@ using System.Drawing.Drawing2D;
 
 namespace YLExplorer;
 
-internal enum SettingsPage { General, Integration, Tabs, Appearance, Navigation, Shortcuts, Extensions, About }
+internal enum SettingsPage { General, Tabs, Bookmarks, Shortcuts, Navigation, Integration, Extensions, About }
 
 internal sealed partial class SettingsDialog : Form
 {
     private static readonly (string Title, string Symbol)[] Sections =
     [
-        ("常规", FluentIcons.Settings20), ("系统集成", FluentIcons.Desktop20), ("标签页", FluentIcons.TabDesktopMultiple20), ("外观", FluentIcons.Color20),
-        ("导航与鼠标", FluentIcons.Cursor20), ("快捷键", FluentIcons.Keyboard20), ("扩展", FluentIcons.PuzzlePiece20), ("关于", FluentIcons.Info20)
+        ("常规", FluentIcons.Settings20), ("标签页", FluentIcons.TabDesktopMultiple20), ("收藏夹", FluentIcons.Star16),
+        ("快捷键", FluentIcons.Keyboard20), ("导航", FluentIcons.FolderMultiple20), ("系统集成", FluentIcons.Desktop20),
+        ("扩展", FluentIcons.PuzzlePiece20), ("关于", FluentIcons.Info20)
     ];
     private static Color Accent => AppTheme.Accent;
     private static Color Ink => AppTheme.Ink;
@@ -31,7 +32,7 @@ internal sealed partial class SettingsDialog : Form
     };
     private readonly Panel[] pages = new Panel[Sections.Length];
     private readonly Label heading, footer;
-    private readonly Action<Preferences, WindowOptions> save;
+    private readonly Action<Preferences, WindowOptions, string?> save;
     private readonly string directory;
     private readonly ShellIntegration integration;
     private readonly ToolTip tips = new();
@@ -46,9 +47,10 @@ internal sealed partial class SettingsDialog : Form
     private const AnchorStyles Stretch = Across | AnchorStyles.Bottom;
     internal bool OpenCommands { get; private set; }
     internal bool GuideRequested { get; private set; }
+    internal bool ManageBookmarks { get; private set; }
 
     internal SettingsDialog(Preferences options, WindowOptions view, string directory,
-        Action<Preferences, WindowOptions> save, Action<bool> saveQuicker, SettingsPage first = SettingsPage.General,
+        Action<Preferences, WindowOptions, string?> save, Action<bool> saveQuicker, SettingsPage first = SettingsPage.General,
         ShellIntegration? integration = null)
     {
         this.options = options;
@@ -114,24 +116,31 @@ internal sealed partial class SettingsDialog : Form
             switch ((SettingsPage)i)
             {
                 case SettingsPage.General: GeneralPage(); break;
-                case SettingsPage.Integration: IntegrationPage(saveQuicker); break;
                 case SettingsPage.Tabs: TabPage(); break;
-                case SettingsPage.Appearance: AppearancePage(); break;
-                case SettingsPage.Navigation: NavigationPage(); break;
+                case SettingsPage.Bookmarks:
+                    BookmarksPage(() => ManageBookmarks = FinishSettings("保存当前更改并打开书签管理器？"));
+                    break;
                 case SettingsPage.Shortcuts: ShortcutsPage(); break;
+                case SettingsPage.Navigation: NavigationPage(); break;
+                case SettingsPage.Integration: IntegrationPage(saveQuicker); break;
                 case SettingsPage.Extensions: ExtensionsPage(); break;
                 case SettingsPage.About: AboutPage(); break;
             }
         }
 
+        bool FinishSettings(string prompt)
+        {
+            bool changed = newDirectory != null || this.options != (options with { QuickerEnabled = this.options.QuickerEnabled }) || this.view != view ||
+                (customHome.Checked && customPath.Text.Trim().Trim('"') != originalHome);
+            if (changed)
+                return MessageBox.Show(this, prompt, "设置", MessageBoxButtons.OKCancel, MessageBoxIcon.Question)
+                    == DialogResult.OK && Commit();
+            DialogResult = DialogResult.OK;
+            return true;
+        }
         var guide = ActionButton(this, "新手引导", Width96 - Gap - 104, 20, 104, () =>
         {
-            bool changed = this.options != (options with { QuickerEnabled = this.options.QuickerEnabled }) || this.view != view ||
-                (customHome.Checked && customPath.Text.Trim().Trim('"') != originalHome);
-            if (changed && (MessageBox.Show(this, "保存当前更改并开始新手引导？", "新手引导",
-                MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK || !Commit())) return;
-            GuideRequested = true;
-            DialogResult = DialogResult.OK;
+            GuideRequested = FinishSettings("保存当前更改并开始新手引导？");
         });
         var actions = new Panel { Bounds = new(Rail, Height96 - 64, Body, 64), BackColor = AppTheme.Paper };
         actions.Paint += (_, e) =>
@@ -213,9 +222,11 @@ internal sealed partial class SettingsDialog : Form
         {
             SettingsPage.Integration => "仅「增强文件夹接管」需保存，其他开关立即生效。",
             SettingsPage.Extensions => "外部工具的更改立即生效。",
-            SettingsPage.Appearance => "标签栏位置、书签栏、功能区和右侧窗格仅调整当前窗口。",
+            SettingsPage.Tabs => "标签栏位置仅影响当前窗口，其他设置在所有窗口生效。",
+            SettingsPage.Bookmarks => "书签栏的显示和位置仅影响当前窗口，所有窗口共用一份书签。",
+            SettingsPage.General => "主题在所有窗口生效，功能区和右侧窗格仅影响当前窗口。",
             SettingsPage.Navigation => "侧栏项目在所有窗口生效。显示导航窗格仅影响当前窗口。",
-            SettingsPage.Shortcuts => "关闭后，点主窗口左上角的应用图标可进入设置。",
+            SettingsPage.Shortcuts => "关闭快捷键后，点主窗口左上角的应用图标可进入设置。",
             _ => ""
         };
         if (index == (int)SettingsPage.Integration) RefreshIntegration();

@@ -4,7 +4,7 @@ internal sealed partial class ExplorerWindow
 {
     internal Preferences Options { get; private set; } = Preferences.Default;
     internal int TabCount => tabs.Count;
-    private string CommandsDirectory => Path.Combine(Path.GetDirectoryName(workspacePath ?? Workspace.DefaultPath)!, "commands");
+    private string CommandsDirectory => Path.Combine(Path.GetDirectoryName(session?.WorkspacePath ?? workspacePath ?? Workspace.DefaultPath)!, "commands");
     private WindowOptions ViewChoices => new(RestoreEnabled, showBookmarks, showTree, showPreview, showDetails,
         ribbon.Collapsed, bookmarkLayout.OnLeft, tabLayout.OnLeft);
 
@@ -21,6 +21,7 @@ internal sealed partial class ExplorerWindow
                 case TabAction.Split: ToggleSplit(); break;
                 case TabAction.OtherPane when !Dual: return false;
                 case TabAction.OtherPane: ActivateSide(!rightActive, true); break;
+                case TabAction.ToggleBookmarks: ToggleBookmarks(); break;
                 case TabAction.New: NewTab(); break;
                 case TabAction.NewWindow: NewWindow(); break;
                 case TabAction.Duplicate when Current is { } tab: OpenTab(tab.Location, false, query: tab.SearchQuery); break;
@@ -46,6 +47,7 @@ internal sealed partial class ExplorerWindow
         dialog.ShowDialog(this);
         if (closing) return;
         if (dialog.OpenCommands) OpenTab(CommandsDirectory, false);
+        if (dialog.ManageBookmarks) ShowFavorites();
         if (dialog.GuideRequested) StartGuide();
     }
 
@@ -96,7 +98,7 @@ internal sealed partial class ExplorerWindow
                 }
         }
         strip.Apply(value);
-        ribbon.ApplyShortcuts(value.ShortcutsEnabled);
+        ribbon.ApplyShortcuts(value);
         primaryBar.Apply(value);
         secondaryBar.Apply(value);
         ApplyPalette();
@@ -158,14 +160,16 @@ internal sealed partial class ExplorerWindow
         }
     }
 
-    private void SavePreferences(Preferences options, WindowOptions view)
+    private void SavePreferences(Preferences options, WindowOptions view, string? newDirectory = null)
     {
         var previous = Options;
         var previousView = ViewChoices;
         try
         {
             ApplyPreferences(options, view);
-            SaveWorkspace();
+            if (newDirectory == null) SaveWorkspace();
+            else if (session != null) session.Save(this, false, newDirectory);
+            else throw new IOException("此窗口无法更改配置目录。");
         }
         catch
         {

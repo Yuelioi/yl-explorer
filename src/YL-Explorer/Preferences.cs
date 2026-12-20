@@ -2,7 +2,7 @@ namespace YLExplorer;
 
 internal enum NewTabLocation { Home, Current, Computer, Desktop }
 internal enum LastTabAction { CloseWindow, ReturnHome }
-internal enum TabAction { New, Duplicate, Close, Reopen, NewWindow, CloseWindow, Next, Previous, SaveBookmark, ManageBookmarks, Split, OtherPane }
+internal enum TabAction { New, Duplicate, Close, Reopen, NewWindow, CloseWindow, Next, Previous, SaveBookmark, ManageBookmarks, Split, OtherPane, ToggleBookmarks }
 internal enum BarTheme { Light, Dark, System }
 
 [Flags]
@@ -33,6 +33,7 @@ internal sealed record Preferences
     public NavigationItem HiddenNavigationItems { get; init; }
     public bool ConfirmClose { get; init; }
     public int TabWidth { get; init; } = 196;
+    public int TabSearchRows { get; init; } = 12;
     public BarTheme Theme { get; init; } = BarTheme.System;
     public bool ShortcutsEnabled { get; init; } = true;
     public Dictionary<TabAction, Keys> Shortcuts { get; init; } = [];
@@ -45,8 +46,9 @@ internal sealed record Preferences
         _ => Home
     };
 
-    internal bool IsValid() => Home is ExplorerPane.ThisPc or QuickAccess ||
-        (Workspace.ValidLocation(Home) && Path.IsPathFullyQualified(Home) && Home.IndexOfAny(Path.GetInvalidPathChars()) < 0);
+    internal bool IsValid() => TabSearchRows is 8 or 12 or 20 or 0 &&
+        (Home is ExplorerPane.ThisPc or QuickAccess ||
+        (Workspace.ValidLocation(Home) && Path.IsPathFullyQualified(Home) && Home.IndexOfAny(Path.GetInvalidPathChars()) < 0));
 
     internal Keys Binding(TabAction action) => Shortcuts.GetValueOrDefault(action, KeyMap.Commands[action].Default);
     internal bool Enabled(TabAction action) => ShortcutsEnabled && Binding(action) != Keys.None;
@@ -71,14 +73,15 @@ internal static class KeyMap
             [TabAction.SaveBookmark] = ("添加或移除书签", Keys.Control | Keys.D),
             [TabAction.ManageBookmarks] = ("管理书签", Keys.Control | Keys.Shift | Keys.O),
             [TabAction.Split] = ("切换双栏", Keys.F9),
-            [TabAction.OtherPane] = ("切换左右栏", Keys.F6)
+            [TabAction.OtherPane] = ("切换左右栏", Keys.F6),
+            [TabAction.ToggleBookmarks] = ("显示/隐藏书签栏", Keys.Control | Keys.Shift | Keys.B)
         };
 
     private static readonly Keys[] Reserved =
     [
         Keys.Control | Keys.A, Keys.Control | Keys.C, Keys.Control | Keys.V, Keys.Control | Keys.X,
         Keys.Control | Keys.Y, Keys.Control | Keys.Z, Keys.Control | Keys.L, Keys.Control | Keys.F,
-        Keys.Control | Keys.E, Keys.Control | Keys.R, Keys.Control | Keys.Shift | Keys.B,
+        Keys.Control | Keys.E, Keys.Control | Keys.R,
         Keys.Control | Keys.Shift | Keys.C, Keys.Control | Keys.Shift | Keys.N,
         Keys.Alt | Keys.N, Keys.Alt | Keys.P, Keys.Alt | Keys.Shift | Keys.P, Keys.Alt | Keys.D,
         Keys.Alt | Keys.F, Keys.Alt | Keys.M, Keys.Alt | Keys.H, Keys.Alt | Keys.S, Keys.Alt | Keys.V

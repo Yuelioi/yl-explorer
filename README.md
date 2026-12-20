@@ -8,13 +8,13 @@
 
 ## 下载与安装
 
-适用于 **Windows 10 及以上的 x64 系统**。轻量版使用系统的 [.NET 10 桌面运行时](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)，便携程序不到 1 MB。
+适用于 **Windows 10 及以上的 x64 系统**。轻量版使用系统的 [.NET 10 桌面运行时](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)，便携程序约 1 MB。
 
-| 0.9.2 下载 | 怎么用 |
+| 0.9.3 下载 | 怎么用 |
 | --- | --- |
-| [安装版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.2/YL-Explorer-0.9.2-win-x64-lite-setup.exe) | 安装到当前账户。完成时可直接启动，以后从开始菜单打开 |
-| [便携版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.2/YL-Explorer-0.9.2-win-x64-lite.exe) | 单文件，下载后双击运行。和安装版共用当前账户的书签和设置 |
-| [SHA256SUMS.txt](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.2/SHA256SUMS.txt) | 两个程序均未签名。请确认下载来源，可用 PowerShell 的 `Get-FileHash` 核对文件 |
+| [安装版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.3/YL-Explorer-0.9.3-win-x64-lite-setup.exe) | 安装到当前账户。完成时可直接启动，以后从开始菜单打开 |
+| [便携版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.3/YL-Explorer-0.9.3-win-x64-lite.exe) | 单文件，下载后双击运行。和安装版共用当前账户的书签和设置 |
+| [SHA256SUMS.txt](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.3/SHA256SUMS.txt) | 两个程序均未签名。请确认下载来源，可用 PowerShell 的 `Get-FileHash` 核对文件 |
 
 如果提示缺少运行时，点「前往微软下载」，选择 **.NET 桌面运行时 → Windows x64**。安装后回到提示窗口点「重新检测」。
 
@@ -27,6 +27,8 @@
 1. 用鼠标中键点击文件夹，在新标签打开。按 `Ctrl+D` 可以单独收藏当前目录。
 2. 右键点击书签栏空白处，选「新建分组」，例如「海岸短片」。把标签或已有书签拖到分组上，等分组高亮后松手。
 3. 下次右键点击分组，选择「在标签页中全部打开」。子分组里的目录也会打开，已打开的目录会复用原标签。
+
+从 0.9.3 起，可在「管理书签」中[导出和导入收藏夹](docs/usage.md#用分组整理书签)。支持 JSON、HTML 和 XBEL XML，保留分组和顺序，导入时跳过已有路径和网页链接。
 
 ![浅色横排标签和顶部书签栏。选中拍摄清单后，右侧直接预览文件内容](docs/explorer.png)
 
@@ -63,7 +65,8 @@
 ## 系统集成与数据
 
 - 首次启动保留 Windows 原有的打开方式。在「设置 → 系统集成」中可分别启用 Win+E、文件夹和磁盘接管、右键菜单及登录时启动。**移动或删除便携版前，请先恢复已启用的项目。**
-- **Quicker** 默认关闭。在「系统集成」开启「允许 Quicker 访问文件窗口」并保存，再回到该页复制程序路径。开启后，同一账户和登录会话中的其他本地程序也能读取目录和选区、切换目录或更改选择。详见[连接步骤与授权范围](docs/usage.md#连接-quicker)。
+- **增强文件夹接管**　在「设置 → 系统集成」中按需开启。其他应用执行「打开文件所在位置」时，可在当前目录直接选中文件，也可接收新开的资源管理器窗口中的单文件定位请求。详见[适用范围](docs/usage.md#系统集成)。
+- **Quicker** 需要支持「接入其他资源管理器」的 Quicker 2.3.62 或更新版本。在「系统集成」中开启或关闭授权都立即生效，默认关闭。授权期间，同一账户和登录会话中的其他本地程序也能读取目录和选区、切换目录或更改选择。详见[连接步骤与报错排查](docs/usage.md#连接-quicker)。
 - 书签和设置保存在 `%LOCALAPPDATA%\Yueli\YL-Explorer`。启用会话恢复时，还会保存打开的路径和已提交的搜索词。卸载会保留这些数据。
 - 在「设置 → 关于」点「检查更新」会查询月离软件站的 Windows x64 稳定版。GitHub 和软件站的发布时间可能不同。
 

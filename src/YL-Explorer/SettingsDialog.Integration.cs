@@ -2,34 +2,50 @@ namespace YLExplorer;
 
 internal sealed partial class SettingsDialog
 {
-    private readonly Dictionary<Integration, (Label State, Button Change)> entries = [];
+    private readonly Dictionary<Integration, (SettingSwitch Switch, string Detail)> entries = [];
 
-    private void IntegrationPage()
+    private void IntegrationPage(Action<bool> saveQuicker)
     {
         void Add(Integration kind, string title, string detail)
         {
-            var row = Row(81);
-            Caption(row, title, 18, 8, 242, 26, bold);
-            var state = Caption(row, "", 263, 8, row.Width - 400, 26, color: Muted);
-            state.Anchor = Across;
-            Caption(row, detail, 18, 32, row.Width - 160, 43, color: Muted).Anchor = Across;
-            var change = ActionButton(row, "", row.Width - 126, 24, 108, () => ChangeIntegration(kind, title));
-            entries.Add(kind, (state, change));
+            var check = SwitchRow(title, detail);
+            // Windows owns the state. Only a user click may write it, never a refresh.
+            check.AutoCheck = false;
+            check.Click += (_, _) => ChangeIntegration(kind, title);
+            entries.Add(kind, (check, detail));
         }
 
         Group("当前 Windows 账户");
         Add(Integration.WinE, "用 Win+E 启动月离文件管理器", "点击任务栏的资源管理器图标也可能启动本应用。");
         Add(Integration.Folders, "接管系统文件夹和磁盘", "从桌面等位置双击打开时，优先使用已有窗口。应用内双击始终在当前标签打开。");
+        Toggle("增强文件夹接管", options.EnhancedFolderRouting,
+            value => options = options with { EnhancedFolderRouting = value },
+            "运行时接收文件定位请求。成功定位单个本地文件后，关闭新开的资源管理器窗口。");
         Add(Integration.Menu, "添加右键菜单", "在文件夹、磁盘和空白处添加「用月离文件管理器打开」。");
         Add(Integration.SignIn, "登录时启动", "登录 Windows 后自动启动月离文件管理器。");
-        Caption(stack, "移动或删除便携版前，请先恢复这里已启用的设置。", Gap, y + 6, Body - 2 * Gap, 35, color: Muted).Anchor = Across;
+        Caption(stack, "移动或删除便携版前，请先关闭已开启的 Windows 集成。", Gap, y + 6, Body - 2 * Gap, 35, color: Muted).Anchor = Across;
         y += 41;
         Group("Quicker");
-        Toggle("允许 Quicker 访问文件窗口", options.QuickerEnabled,
-            value => options = options with { QuickerEnabled = value },
-            "开启后，同一账户的本地程序可读取目录和选中项、切换目录并更改选区。");
+        var quicker = SwitchRow("允许 Quicker 访问文件窗口",
+            "立即生效。同一账户的本地程序可读取和切换目录、查看和更改选区。");
+        quicker.AutoCheck = false;
+        quicker.Checked = options.QuickerEnabled;
+        quicker.Click += (_, _) =>
+        {
+            bool enabled = !quicker.Checked;
+            try { saveQuicker(enabled); }
+            catch (Exception e) when (IntegrationError(e) || e is System.Runtime.InteropServices.ExternalException)
+            {
+                var status = quicker.Checked ? "关闭失败，仍允许访问文件窗口。" : "开启失败，仍禁止访问文件窗口。";
+                MessageBox.Show(this, status + "请检查配置目录的写入权限和磁盘空间后重试。\n" + e.Message,
+                    "Quicker 授权未更改", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            options = options with { QuickerEnabled = enabled };
+            quicker.Checked = enabled;
+        };
         var help = Row(88);
-        Caption(help, "在 Quicker 设置中打开「接入其他资源管理器」，添加下方程序并测试连接。",
+        Caption(help, "在 Quicker 的「接入其他资源管理器」中添加下方路径并测试连接。请用普通权限运行两个程序。",
             18, 2, help.Width - 36, 40, color: Muted).Anchor = Across;
         var path = new TextBox { ReadOnly = true, Text = Application.ExecutablePath, AccessibleName = "程序路径",
             BackColor = AppTheme.Paper, ForeColor = AppTheme.Ink, BorderStyle = BorderStyle.None,
@@ -47,35 +63,35 @@ internal sealed partial class SettingsDialog
 
     private void RefreshIntegration()
     {
-        foreach (var (kind, (state, button)) in entries)
+        foreach (var (kind, (check, detail)) in entries)
         {
+            FolderRouting.Status? status = null;
+            string? error = null;
             try
             {
-                var status = integration.Status(kind);
-                state.Text = status.Enabled ? "已启用" : status.Recoverable ? "设置已变化" :
-                    status.Conflicting ? "已有设置或不支持" : "未启用";
-                state.ForeColor = !status.Enabled ? Muted : AppTheme.Dark ? Color.FromArgb(111, 218, 175) : Color.FromArgb(4, 116, 84);
-                button.Text = status.Recoverable ? "恢复原设置" : "启用…";
-                button.Enabled = !status.Conflicting;
-                button.Tag = status.Recoverable;
-                button.AccessibleName = kind switch
-                {
-                    Integration.WinE => "Win+E " + button.Text,
-                    Integration.Folders => "文件夹和磁盘 " + button.Text,
-                    Integration.Menu => "右键菜单 " + button.Text,
-                    _ => "登录时启动 " + button.Text
-                };
-                tips.SetToolTip(button, status.Conflicting ? "为保留现有设置，无法启用。请先检查其他文件管理器的设置。" : null);
+                status = integration.Status(kind);
             }
             catch (Exception e) when (IntegrationError(e))
             {
-                state.Text = "无法读取";
-                state.ForeColor = Color.Firebrick;
-                button.Text = "重新检查";
-                button.Enabled = true;
-                button.Tag = null;
-                tips.SetToolTip(state, e.Message);
+                error = e.Message;
             }
+            check.Tag = status;
+            check.Enabled = status?.Conflicting != true;
+            check.CheckState = status switch
+            {
+                { Enabled: true } => CheckState.Checked,
+                null or { Recoverable: true } => CheckState.Indeterminate,
+                _ => CheckState.Unchecked
+            };
+            check.Detail = check.AccessibleDescription = status switch
+            {
+                null => "无法读取 Windows 设置。点击开关重新检查。",
+                { Conflicting: true } => "系统不支持或已有其他设置。请先检查 Windows 或其他应用的设置。",
+                { Enabled: false, Recoverable: true } => "设置或程序位置已变化。点击开关可恢复原设置。",
+                _ => detail
+            };
+            tips.SetToolTip(check, error);
+            check.Invalidate();
         }
     }
 
@@ -87,9 +103,14 @@ internal sealed partial class SettingsDialog
     {
         try
         {
-            if (entries[kind].Change.Tag is not bool restore) return;
-            if (restore)
+            // A stale or unreadable switch only refreshes on its first click.
+            if (entries[kind].Switch.Tag is not FolderRouting.Status shown ||
+                shown.Conflicting || integration.Status(kind) != shown) return;
+            if (shown.Recoverable)
             {
+                if (!shown.Enabled && MessageBox.Show(this, "设置或程序位置已变化。要撤销本应用之前的设置吗？",
+                    title, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    return;
                 integration.Disable(kind);
                 return;
             }

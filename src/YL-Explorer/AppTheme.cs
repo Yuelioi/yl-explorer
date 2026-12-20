@@ -3,7 +3,7 @@ using Microsoft.Win32;
 
 namespace YLExplorer;
 
-internal static class AppTheme
+internal static partial class AppTheme
 {
     // Values passed to SetPreferredAppMode. High contrast must relinquish any
     // forced process theme even when the previous palette was already light.
@@ -136,10 +136,10 @@ internal static class AppTheme
         }
     }
 
-    internal static void StyleDetails(ListView view)
+    internal static void StyleDetails(ListView view, bool card = false)
     {
-        if (!Dark) return;
-        view.HandleCreated += (_, _) => StyleExplorerControl(view);
+        if (!Dark && !card) return;
+        if (Dark) view.HandleCreated += (_, _) => StyleExplorerControl(view);
         view.OwnerDraw = true;
         // The native header paints the space beyond its last column white, even with owner draw.
         int FreeWidth()
@@ -163,7 +163,7 @@ internal static class AppTheme
         const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
             TextFormatFlags.PreserveGraphicsClipping;
-        void DrawCell(Graphics g, Rectangle bounds, string? label, Color fill, int imageIndex = -1)
+        void DrawCell(Graphics g, Rectangle bounds, string? label, Color fill, int imageIndex = -1, bool muted = false)
         {
             using var background = new SolidBrush(fill);
             g.FillRectangle(background, bounds);
@@ -176,11 +176,17 @@ internal static class AppTheme
                 bounds.X += offset;
                 bounds.Width -= offset;
             }
-            if (bounds.Width > 0) TextRenderer.DrawText(g, label, view.Font, bounds, Ink, flags);
+            if (bounds.Width > 0) TextRenderer.DrawText(g, label, view.Font, bounds, muted ? Muted : Ink, flags);
         }
         view.DrawColumnHeader += (_, e) =>
         {
-            DrawCell(e.Graphics, e.Bounds, e.Header?.Text, Surface);
+            DrawCell(e.Graphics, e.Bounds, e.Header?.Text, card ? Paper : Surface, muted: card);
+            if (card)
+            {
+                using var edge = new Pen(Edge);
+                e.Graphics.DrawLine(edge, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+                return;
+            }
             if (e.ColumnIndex == 0) return;
             using var line = new Pen(Line);
             e.Graphics.DrawLine(line, e.Bounds.Left, e.Bounds.Top, e.Bounds.Left, e.Bounds.Bottom - 1);
@@ -188,8 +194,9 @@ internal static class AppTheme
         view.DrawSubItem += (_, e) =>
         {
             if (e.Item is not { } item) return;
-            var fill = item.Selected ? (view.Focused ? Selection : Hover) : item.BackColor;
-            DrawCell(e.Graphics, e.Bounds, e.SubItem?.Text, fill, e.ColumnIndex == 0 ? item.ImageIndex : -1);
+            var fill = item.Selected ? (view.Focused || card ? Selection : Hover) : item.BackColor;
+            DrawCell(e.Graphics, e.Bounds, e.SubItem?.Text, fill, e.ColumnIndex == 0 ? item.ImageIndex : -1,
+                card && e.ColumnIndex != 0 && !item.Selected);
         };
     }
 

@@ -72,6 +72,7 @@ internal sealed partial class BookmarkBar
                 loaded.ShowBookmarks || loaded.ShowPreview ||
                 loaded.PreviewWidth != 430 || loaded.NavigationWidth != 230)
                 throw new InvalidOperationException("Bookmark groups or pane settings were not saved.");
+            CheckBookmarkBackup(stateFile, scratch);
             var conflict = new Favorite("", nested.Name, []);
             favorites.Add(conflict);
             if (Tree.Move(nested, Root) || Tree.Dissolve(work) || Tree.Parent(nested) != work)
@@ -102,5 +103,85 @@ internal sealed partial class BookmarkBar
                 throw new InvalidOperationException("Workspace did not persist the converted tree.");
         }
         finally { File.Delete(stateFile); File.Delete(stateFile + ".bak"); }
+    }
+
+    private void CheckBookmarkBackup(string file, string scratch)
+    {
+        CheckExchange(file);
+        BookmarkBackup.Export(Tree, file);
+        var restored = new BookmarkTree([]);
+        var plan = BookmarkBackup.Preview(restored, file);
+        if (restored.Root.Children!.Count != 0 || plan.Bookmarks != 3 || plan.Groups != 3)
+            throw new InvalidOperationException("Import preview changed the destination or miscounted items.");
+        plan.Apply(() => { });
+        if (JsonSerializer.Serialize(restored.Root) != JsonSerializer.Serialize(Tree.Root) ||
+            BookmarkBackup.Preview(restored, file).Additions.Count != 0)
+            throw new InvalidOperationException("Backup changed names, order, nesting or empty groups.");
+
+        var original = new Favorite(scratch + Path.DirectorySeparatorChar, "保留原名");
+        var group = new Favorite("", "工作", []);
+        var target = new BookmarkTree([original, group]);
+        var merge = BookmarkBackup.Preview(target, file);
+        if (merge.Skipped != 1 || merge.Bookmarks != 2 || merge.Groups != 2)
+            throw new InvalidOperationException("Merge did not match existing paths and groups.");
+        try { merge.Apply(() => throw new IOException()); }
+        catch (IOException) { }
+        if (target.Count != 1 || group.Children!.Count != 0)
+            throw new InvalidOperationException("Failed save left partial bookmarks.");
+        BookmarkBackup.Preview(target, file).Apply(() => { });
+        if (target.Find(scratch) != original || original.Name != "保留原名" || group.Children.Count != 2)
+            throw new InvalidOperationException("Import replaced a bookmark or duplicated a group.");
+
+        File.WriteAllText(file, """{"format":"YL-Explorer.Bookmarks","version":1,"items":[{"name":"坏路径","path":"relative"}]}""");
+        try { BookmarkBackup.Preview(target, file); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidOperationException("Accepted a relative bookmark.");
+    }
+
+    private static void CheckExchange(string file)
+    {
+        var source = new BookmarkTree([
+            new("", "项目 & <资料>", [
+                new(@"D:\文档\100%20 + # &", @"引号 "" 和中文"),
+                new(@"\\nas\shared\视频", "共享目录"), new("", "空组", [])]),
+            new(ExplorerPane.ThisPc, "此电脑"), new(@"E:\", "磁盘")]);
+        foreach (var extension in new[] { ".html", ".xml" })
+        {
+            string path = file + extension;
+            try
+            {
+                BookmarkBackup.Export(source, path);
+                var copy = new BookmarkTree([]);
+                BookmarkBackup.Preview(copy, path).Apply(() => { });
+                if (JsonSerializer.Serialize(source.Root) != JsonSerializer.Serialize(copy.Root))
+                    throw new InvalidOperationException($"Bookmark {extension} round trip changed a group or path.");
+
+                File.WriteAllText(path, extension == ".html" ?
+                    """
+                    <!DOCTYPE NETSCAPE-Bookmark-file-1>
+                    <DL><p><DT><H3 ADD_DATE="1">收藏</H3>
+                    <DL><p><DT><a data-x=">" href='file:///D:/test%20folder' ICON="data:,">A &amp; B</a>
+                    <DT><A HREF="https://example.org/">网页</A></DL><p></DL><p>
+                    """ :
+                    """
+                    <!DOCTYPE xbel SYSTEM "https://example.invalid/xbel.dtd">
+                    <xbel version="1.0"><folder><title>收藏</title>
+                    <bookmark href="file:///D:/test%20folder"><title>A &amp; B</title></bookmark>
+                    <bookmark href="https://example.org/"><title>网页</title></bookmark></folder></xbel>
+                    """);
+                var mixed = new BookmarkTree([]);
+                var plan = BookmarkBackup.Preview(mixed, path);
+                plan.Apply(() => { });
+                if (plan.Unsupported != 1 || plan.Bookmarks != 1 || plan.Groups != 1 ||
+                    mixed.Find(@"D:\test folder")?.Name != "A & B")
+                    throw new InvalidOperationException($"Mixed {extension} bookmark import failed.");
+
+                File.WriteAllText(path, extension == ".html" ? "<DL><DT><H3>未完成</H3>" : "<xbel><folder>");
+                try { BookmarkBackup.Preview(mixed, path); }
+                catch (Exception e) when (e is InvalidDataException or System.Xml.XmlException) { continue; }
+                throw new InvalidOperationException($"Truncated {extension} backup accepted.");
+            }
+            finally { File.Delete(path); }
+        }
     }
 }

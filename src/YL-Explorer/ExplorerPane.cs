@@ -10,7 +10,7 @@ internal sealed partial class ExplorerPane(bool persistView = true) : Panel
 
     public const string ThisPc = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
     private static readonly Guid BrowserClass = new("71F96385-DDD6-48D3-A0C1-AE06E8B055FB");
-    private static readonly Guid ShellViewInterface = new("000214E3-0000-0000-C000-000000000046");
+    internal static readonly Guid ShellViewInterface = new("000214E3-0000-0000-C000-000000000046");
     private const uint ShowFrames = 0x02, NoBorder = 0x40, NoPersistViewState = 0x80;
     private const uint HeaderOnlyInDetails = 0x01000000; // FWF_NOHEADERINALLVIEWS
     public const uint ParentFolder = 0x2000, Back = 0x4000, Forward = 0x8000;

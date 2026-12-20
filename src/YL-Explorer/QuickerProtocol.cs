@@ -12,12 +12,16 @@ internal sealed class QuickerError(string code, string message) : Exception(mess
     public static QuickerError Unsupported() => new("unsupported", "不支持这个操作或位置。");
     public static QuickerError Gone() => new("targetGone", "指定的窗口或标签已关闭。");
     public static QuickerError Changed() => new("stateChanged", "窗口状态已变化，请重新获取后再试。");
-    public static QuickerError Denied() => new("accessDenied", "请在系统集成中开启 Quicker，并使用同一账户的普通权限运行。");
+    public static QuickerError Denied(string message) => new("accessDenied", message);
+    public static QuickerError Disabled() => Denied("Quicker 访问已关闭。请在 YL-Explorer 的「设置 → 系统集成」中开启「允许 Quicker 访问文件窗口」。");
+    public static QuickerError ConnectionDenied() => Denied("无法连接文件窗口。请确认两个程序使用同一 Windows 账户，并均以普通权限运行。");
+    public static QuickerError WindowBusy() => Denied("文件窗口正在等待操作。请先关闭设置或其他对话框，再重试。");
+    public static QuickerError PathDenied() => Denied("无法访问目标文件或文件夹。请检查该位置的访问权限，再重试。");
     public static QuickerError Large() => new("tooLarge", "数据过多，请减少项目数量。");
     public static QuickerError From(Exception ex) => ex switch
     {
         QuickerError e => e,
-        UnauthorizedAccessException or System.Security.SecurityException => Denied(),
+        UnauthorizedAccessException or System.Security.SecurityException => ConnectionDenied(),
         FileNotFoundException or DirectoryNotFoundException => new("pathNotFound", "找不到该文件或文件夹。"),
         JsonException or ArgumentException or FormatException => Invalid(),
         _ => new("internalError", "操作未能完成，请检查窗口和文件夹状态。")
@@ -127,7 +131,12 @@ internal sealed record QuickerRequest(string Id, string Op, JsonObject Args, Jso
     {
         const uint openExisting = 3, backupSemantics = 0x02000000, openReparsePoint = 0x00200000;
         using var handle = CreateFileW(path, 0, 7, 0, openExisting, backupSemantics | openReparsePoint, 0);
-        if (handle.IsInvalid) throw QuickerError.Denied();
+        if (handle.IsInvalid) throw Marshal.GetLastWin32Error() switch
+        {
+            2 or 3 => new QuickerError("pathNotFound", "目标已移动或删除，请重新选择。"),
+            5 => QuickerError.PathDenied(),
+            _ => new QuickerError("internalError", "无法打开目标，请确认文件或文件夹可用后重试。")
+        };
         var text = new System.Text.StringBuilder(264);
         uint length = GetFinalPathNameByHandleW(handle, text, 264, 0);
         if (length is > 4 and < 264 && text.ToString().StartsWith(@"\\?\"))
@@ -139,6 +148,15 @@ internal sealed record QuickerRequest(string Id, string Op, JsonObject Args, Jso
     }
 
     internal string[] Paths()
+    {
+        try { return ResolvePaths(); }
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            throw QuickerError.PathDenied();
+        }
+    }
+
+    private string[] ResolvePaths()
     {
         if (Op is "context" or "views") return [];
         if (Op is "openFolder" or "navigate")

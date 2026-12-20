@@ -14,10 +14,10 @@ internal sealed partial class SettingsDialog : Form
     private static Color Accent => AppTheme.Accent;
     private static Color Ink => AppTheme.Ink;
     private static Color Muted => AppTheme.Muted;
-    private static Color Canvas => AppTheme.Dark ? Color.FromArgb(24, 26, 30) : Color.FromArgb(245, 247, 250);
-    private static Color Edge => AppTheme.Dark ? Color.FromArgb(54, 57, 63) : Color.FromArgb(228, 232, 238);
-    private static Color Primary => AppTheme.Dark ? AppTheme.Accent : Color.FromArgb(15, 100, 205);
-    private static Color OnPrimary => AppTheme.Dark ? Color.FromArgb(17, 35, 52) : Color.White;
+    private static Color Canvas => AppTheme.Canvas;
+    private static Color Edge => AppTheme.Edge;
+    private static Color Primary => AppTheme.Primary;
+    private static Color OnPrimary => AppTheme.OnPrimary;
     private readonly Font bold = new("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
     private readonly Font titleFont = new("Microsoft YaHei UI", 17f, FontStyle.Bold);
     private readonly Font brandFont = new("Segoe UI", 12f, FontStyle.Bold);
@@ -40,7 +40,7 @@ internal sealed partial class SettingsDialog : Form
     private WindowOptions view;
     private Panel stack = null!;
     private int y, hotCategory = -1;
-    private SettingRow? lastRow;
+    private AppTheme.DialogCard? lastRow;
     private const int Width96 = 868, Height96 = 624, Rail = 192, Gap = 26, Body = Width96 - Rail;
     private const AnchorStyles Across = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
     private const AnchorStyles Stretch = Across | AnchorStyles.Bottom;
@@ -48,7 +48,7 @@ internal sealed partial class SettingsDialog : Form
     internal bool GuideRequested { get; private set; }
 
     internal SettingsDialog(Preferences options, WindowOptions view, string directory,
-        Action<Preferences, WindowOptions> save, SettingsPage first = SettingsPage.General,
+        Action<Preferences, WindowOptions> save, Action<bool> saveQuicker, SettingsPage first = SettingsPage.General,
         ShellIntegration? integration = null)
     {
         this.options = options;
@@ -114,7 +114,7 @@ internal sealed partial class SettingsDialog : Form
             switch ((SettingsPage)i)
             {
                 case SettingsPage.General: GeneralPage(); break;
-                case SettingsPage.Integration: IntegrationPage(); break;
+                case SettingsPage.Integration: IntegrationPage(saveQuicker); break;
                 case SettingsPage.Tabs: TabPage(); break;
                 case SettingsPage.Appearance: AppearancePage(); break;
                 case SettingsPage.Navigation: NavigationPage(); break;
@@ -126,7 +126,7 @@ internal sealed partial class SettingsDialog : Form
 
         var guide = ActionButton(this, "新手引导", Width96 - Gap - 104, 20, 104, () =>
         {
-            bool changed = this.options != options || this.view != view ||
+            bool changed = this.options != (options with { QuickerEnabled = this.options.QuickerEnabled }) || this.view != view ||
                 (customHome.Checked && customPath.Text.Trim().Trim('"') != originalHome);
             if (changed && (MessageBox.Show(this, "保存当前更改并开始新手引导？", "新手引导",
                 MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK || !Commit())) return;
@@ -148,8 +148,8 @@ internal sealed partial class SettingsDialog : Form
         AcceptButton = ok;
         CancelButton = cancel;
         navigation.SelectedIndex = (int)first;
-        // Anchor distances cached before a monitor change can push the action
-        // row outside the window. Derive page bounds from the current client area.
+        // ClientSizeChanged can fire midway through DPI scaling. Let WinForms finish
+        // scaling the children before resizing their parents, or anchors apply twice.
         void ArrangePages()
         {
             if (IsDisposed || Disposing || WindowState == FormWindowState.Minimized) return;
@@ -166,7 +166,7 @@ internal sealed partial class SettingsDialog : Form
             actions.SetBounds(rail, bottom, body, P(64));
         }
         Load += (_, _) => ArrangePages();
-        ClientSizeChanged += (_, _) => ArrangePages();
+        Layout += (_, _) => ArrangePages();
         DpiChanged += (_, _) => BeginInvoke(ArrangePages);
         Shown += (_, _) => navigation.Focus();
         ResumeLayout(true);
@@ -211,7 +211,7 @@ internal sealed partial class SettingsDialog : Form
         for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == index;
         footer.Text = (SettingsPage)index switch
         {
-            SettingsPage.Integration => "Quicker 开关保存后生效。Windows 集成确认后立即生效。",
+            SettingsPage.Integration => "仅「增强文件夹接管」需保存，其他开关立即生效。",
             SettingsPage.Extensions => "外部工具的更改立即生效。",
             SettingsPage.Appearance => "标签栏位置、书签栏、功能区和右侧窗格仅调整当前窗口。",
             SettingsPage.Navigation => "侧栏项目在所有窗口生效。显示导航窗格仅影响当前窗口。",
@@ -226,7 +226,7 @@ internal sealed partial class SettingsDialog : Form
     {
         if (y > 0) y += before;
         if (before > 0) lastRow = null;
-        var row = new SettingRow(lastRow == null) { Bounds = new(Gap, y, Body - 2 * Gap, height), Anchor = Across };
+        var row = new AppTheme.DialogCard(lastRow == null) { Bounds = new(Gap, y, Body - 2 * Gap, height), Anchor = Across };
         if (lastRow != null) lastRow.Last = false;
         lastRow = row;
         stack.Controls.Add(row);
@@ -245,7 +245,7 @@ internal sealed partial class SettingsDialog : Form
     private Label Caption(Control owner, string text, int x, int top, int width, int height,
         Font? font = null, Color? color = null)
     {
-        if (owner is SettingRow && top == 0) { top++; height -= 2; }
+        if (owner is AppTheme.DialogCard && top == 0) { top++; height -= 2; }
         var label = new Label { Text = text, Bounds = new(x, top, width, height), UseMnemonic = false,
             TextAlign = ContentAlignment.MiddleLeft, Font = font ?? (color == Muted ? detailFont : Font), ForeColor = color ?? Ink };
         owner.Controls.Add(label);
@@ -254,8 +254,8 @@ internal sealed partial class SettingsDialog : Form
 
     private Button ActionButton(Control owner, string label, int x, int top, int width, Action? action, bool primary = false)
     {
-        var b = new SettingsButton(primary) { Text = label, Bounds = new(x, top, width, 33), AccessibleName = label,
-            Anchor = AnchorStyles.Right | AnchorStyles.Top, UseMnemonic = false, ForeColor = primary ? OnPrimary : Ink };
+        var b = new AppTheme.CommandButton(primary) { Text = label, Bounds = new(x, top, width, 33), AccessibleName = label,
+            Anchor = AnchorStyles.Right | AnchorStyles.Top };
         if (action != null) b.Click += (_, _) => action();
         owner.Controls.Add(b);
         return b;
@@ -263,11 +263,18 @@ internal sealed partial class SettingsDialog : Form
 
     private CheckBox Toggle(string name, bool initial, Action<bool> changed, string? explanation = null)
     {
+        var check = SwitchRow(name, explanation);
+        check.Checked = initial;
+        check.CheckedChanged += (_, _) => changed(check.Checked);
+        return check;
+    }
+
+    private SettingSwitch SwitchRow(string name, string? explanation)
+    {
         int h = explanation == null ? 49 : 70;
         var row = Row(h);
-        var check = new SettingSwitch(detailFont) { Text = name, AccessibleName = name, Checked = initial, AccessibleDescription = explanation,
+        var check = new SettingSwitch(detailFont) { Text = name, AccessibleName = name, AccessibleDescription = explanation,
             Bounds = new(18, 1, row.Width - 36, h - 2), Detail = explanation, Anchor = Across };
-        check.CheckedChanged += (_, _) => changed(check.Checked);
         row.Controls.Add(check);
         return check;
     }
@@ -276,7 +283,7 @@ internal sealed partial class SettingsDialog : Form
     {
         private readonly Font detail;
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-        internal string? Detail { get; init; }
+        internal string? Detail { get; set; }
         internal SettingSwitch(Font detail)
         {
             this.detail = detail;
@@ -295,12 +302,14 @@ internal sealed partial class SettingsDialog : Form
             var track = new Rectangle(left, top, P(40), P(20));
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var radius = new Size(track.Height, track.Height);
-            using var fill = new SolidBrush(!Enabled ? Edge : Checked ? Primary : AppTheme.Surface);
-            using var outline = new Pen(!Enabled ? AppTheme.Line : Checked ? Primary : Muted);
-            using var thumb = new SolidBrush(Checked && Enabled ? OnPrimary : Muted);
+            bool on = CheckState == CheckState.Checked;
+            using var fill = new SolidBrush(!Enabled ? Edge : on ? Primary : AppTheme.Surface);
+            using var outline = new Pen(!Enabled ? AppTheme.Line : on ? Primary : Muted);
+            using var thumb = new SolidBrush(on && Enabled ? OnPrimary : Muted);
             g.FillRoundedRectangle(fill, track, radius);
             g.DrawRoundedRectangle(outline, track, radius);
-            g.FillEllipse(thumb, Checked ? track.Right - P(16) : track.Left + P(4), top + P(4), P(12), P(12));
+            int x = CheckState == CheckState.Indeterminate ? left + P(14) : on ? track.Right - P(16) : left + P(4);
+            g.FillEllipse(thumb, x, top + P(4), P(12), P(12));
             const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
             TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, left - P(10), Height - (Detail == null ? 0 : P(22))), Enabled ? Ink : Muted, flags);
             if (Detail != null)

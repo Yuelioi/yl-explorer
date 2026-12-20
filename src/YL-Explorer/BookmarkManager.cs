@@ -2,10 +2,30 @@ namespace YLExplorer;
 
 internal sealed class BookmarkManager : Form
 {
-    protected override void OnLoad(EventArgs e)
+    private readonly Font glyph = FluentIcons.Create(14);
+    private readonly Font chevron = FluentIcons.Create(9);
+    private readonly Font sectionFont = new("Microsoft YaHei UI", 11f, FontStyle.Bold);
+    private readonly Font titleFont = new("Microsoft YaHei UI", 17f, FontStyle.Bold);
+    private readonly Label heading = new() { Dock = DockStyle.Fill, AutoEllipsis = true,
+        TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Margin = Padding.Empty };
+
+    private static TableLayoutPanel Grid(int[] columns, int[] rows)
     {
-        base.OnLoad(e);
-        AppTheme.StyleDialog(this);
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty,
+            ColumnCount = columns.Length, RowCount = rows.Length };
+        foreach (int size in columns)
+            grid.ColumnStyles.Add(size == 0 ? new ColumnStyle(SizeType.Percent, 100) : new ColumnStyle(SizeType.Absolute, size));
+        foreach (int size in rows)
+            grid.RowStyles.Add(size == 0 ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, size));
+        return grid;
+    }
+
+    private static Button Command(string text, Action action, bool primary = false)
+    {
+        var button = new AppTheme.CommandButton(primary) { Text = text, Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            Margin = new Padding(4, 0, 4, 0), Height = 34 };
+        button.Click += (_, _) => action();
+        return button;
     }
 
     private readonly BookmarkBar bar;
@@ -38,70 +58,117 @@ internal sealed class BookmarkManager : Form
     internal Favorite? Picked { get; private set; }
     internal bool NewTab { get; private set; }
 
-    internal BookmarkManager(BookmarkBar bar)
+    internal BookmarkManager(BookmarkBar bar, Action save)
     {
         this.bar = bar;
-        Text = "管理书签";
+        Text = "管理书签 · YL-Explorer";
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = ShowInTaskbar = false;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Microsoft YaHei UI", 9f);
-        ClientSize = new Size(858, 508);
-        MinimumSize = new Size(740, 370);
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4, Padding = new Padding(12) };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 210));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (int height in new[] { 40, 0, 34, 40 })
-            grid.RowStyles.Add(height == 0 ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, height));
+        Font = new Font("Microsoft YaHei UI", 9.5f);
+        ClientSize = new Size(910, 552);
+        MinimumSize = new Size(780, 438);
+        BackColor = AppTheme.Canvas;
+        ForeColor = AppTheme.Ink;
+        HandleCreated += (_, _) => AppTheme.StyleCaption(this);
 
-        list.Columns.Add("名称", 184);
-        list.Columns.Add("位置", 364);
-        AppTheme.StyleDetails(list);
-        void SizeLocation() => list.Columns[1].Width = Math.Max(LogicalToDeviceUnits(150),
-            list.ClientSize.Width - list.Columns[0].Width);
-        list.SizeChanged += (_, _) => SizeLocation();
-        list.ColumnWidthChanged += (_, e) => { if (e.ColumnIndex == 0) SizeLocation(); };
-        var create = new AppTheme.DialogButton { Text = "新建分组…", Dock = DockStyle.Fill };
-        create.Click += (_, _) => CreateGroup(Current);
-        grid.Controls.Add(create, 0, 0);
-        if (AppTheme.Dark)
-        {
-            groups.HandleCreated += (_, _) => AppTheme.StyleExplorerControl(groups);
-            groups.BorderStyle = list.BorderStyle = BorderStyle.None;
-            search.BorderStyle = BorderStyle.None;
-            var field = new Panel { Dock = DockStyle.Fill, Padding = new Padding(7), BackColor = AppTheme.Surface };
-            field.Controls.Add(search);
-            field.Paint += (_, e) => ControlPaint.DrawBorder(e.Graphics, field.ClientRectangle,
-                search.Focused ? AppTheme.Accent : AppTheme.Line, ButtonBorderStyle.Solid);
-            search.GotFocus += (_, _) => field.Invalidate();
-            search.LostFocus += (_, _) => field.Invalidate();
-            grid.Controls.Add(field, 1, 0);
-        }
-        else grid.Controls.Add(search, 1, 0);
-        grid.Controls.Add(groups, 0, 1);
-        grid.Controls.Add(list, 1, 1);
-        grid.Controls.Add(count, 0, 2);
-        grid.SetColumnSpan(count, 2);
-        var commands = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
-        Button Action(string caption, Action click)
-        {
-            var b = new AppTheme.DialogButton { Text = caption, AutoSize = true, Height = 30, Padding = new Padding(5, 0, 5, 0) };
-            b.Click += (_, _) => click();
-            commands.Controls.Add(b);
-            return b;
-        }
-        var done = Action("关闭", Close);
-        done.DialogResult = DialogResult.Cancel;
-        newTab = Action("新标签打开", () => Pick(true));
-        open = Action("打开", () => Pick(false));
-        edit = Action("编辑…", () => Edit(Selected));
-        remove = Action("移除书签", () => Remove(Selected));
-        move = Action("移动到…", () => ShowMenu(Selected, move!.PointToScreen(new Point(0, move.Height)), true));
-        grid.Controls.Add(commands, 0, 3);
-        grid.SetColumnSpan(commands, 2);
+        var grid = Grid([214, 0], [0, 64]);
         Controls.Add(grid);
+        var rail = Grid([0], [64, 0, 64]);
+        rail.BackColor = AppTheme.Paper;
+        rail.Padding = new Padding(12, 0, 13, 0);
+        rail.Paint += (_, e) =>
+        {
+            using var edge = new Pen(AppTheme.Edge);
+            e.Graphics.DrawLine(edge, rail.Width - 1, 0, rail.Width - 1, rail.Height);
+        };
+        grid.Controls.Add(rail, 0, 0);
+        var brand = Grid([34, 0], [0]);
+        brand.Controls.Add(new Label { Text = FluentIcons.Star16Filled, Font = glyph,
+            ForeColor = AppTheme.Primary, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter }, 0, 0);
+        brand.Controls.Add(new Label { Text = "书签分组", Font = sectionFont,
+            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 1, 0);
+        rail.Controls.Add(brand, 0, 0);
+        groups.BackColor = list.BackColor = search.BackColor = AppTheme.Paper;
+        groups.ForeColor = list.ForeColor = search.ForeColor = AppTheme.Ink;
+        groups.BorderStyle = list.BorderStyle = search.BorderStyle = BorderStyle.None;
+        groups.HandleCreated += (_, _) => AppTheme.StyleExplorerControl(groups);
+        if (!SystemInformation.HighContrast)
+        {
+            groups.DrawMode = TreeViewDrawMode.OwnerDrawAll;
+            groups.DrawNode += DrawGroup;
+        }
+        rail.Controls.Add(groups, 0, 1);
+        rail.Controls.Add(Command("新建分组…", () => CreateGroup(Current)), 0, 2);
+
+        var body = Grid([0], [68, 38, 0, 44]);
+        body.Padding = new Padding(24, 0, 24, 0);
+        grid.Controls.Add(body, 1, 0);
+        var header = Grid([0, 100, 100], [0]);
+        heading.Font = titleFont;
+        header.Controls.Add(heading, 0, 0);
+        header.Controls.Add(Command("导入书签…", () => TransferBookmarks(true, save)), 1, 0);
+        header.Controls.Add(Command("导出书签…", () => TransferBookmarks(false, save)), 2, 0);
+        body.Controls.Add(header, 0, 0);
+        var field = new AppTheme.DialogCard { Dock = DockStyle.Fill, Padding = new Padding(38, 9, 12, 7), Margin = Padding.Empty };
+        field.Controls.Add(search);
+        field.Paint += (_, e) =>
+        {
+            int side = field.Height;
+            TextRenderer.DrawText(e.Graphics, FluentIcons.Search16, glyph, new Rectangle(0, 0, side, side),
+                search.Focused ? AppTheme.Primary : AppTheme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            if (!search.Focused) return;
+            using var pen = new Pen(AppTheme.Primary, LogicalToDeviceUnits(2));
+            e.Graphics.DrawLine(pen, side / 4, side - 2, field.Width - side / 4, side - 2);
+        };
+        field.Click += (_, _) => search.Focus();
+        search.GotFocus += (_, _) => field.Invalidate();
+        search.LostFocus += (_, _) => field.Invalidate();
+        body.Controls.Add(field, 0, 1);
+
+        list.Columns.Add("名称", 204);
+        list.Columns.Add("位置", 364);
+        AppTheme.StyleDetails(list, card: true);
+        void SizeLocation() => list.Columns[1].Width = Math.Max(LogicalToDeviceUnits(120),
+            list.ClientSize.Width - list.Columns[0].Width);
+        list.SizeChanged += (_, _) =>
+        {
+            // Native column widths settle after the resize message.
+            if (list.IsHandleCreated) list.BeginInvoke(SizeLocation);
+        };
+        list.ColumnWidthChanged += (_, e) => { if (e.ColumnIndex == 0) SizeLocation(); };
+        var card = new AppTheme.DialogCard { Dock = DockStyle.Fill, Margin = new Padding(0, 14, 0, 0), Padding = new Padding(10) };
+        card.Controls.Add(list);
+        body.Controls.Add(card, 0, 2);
+        count.ForeColor = AppTheme.Muted;
+        count.AutoEllipsis = true;
+        body.Controls.Add(count, 0, 3);
+
+        var commands = Grid([84, 92, 152, 0, 80, 108, 94], [0]);
+        commands.Padding = new Padding(16, 0, 16, 0);
+        commands.BackColor = AppTheme.Paper;
+        commands.Paint += (_, e) =>
+        {
+            using var edge = new Pen(AppTheme.Edge);
+            e.Graphics.DrawLine(edge, 0, 0, commands.Width, 0);
+        };
+        grid.Controls.Add(commands, 0, 1);
+        grid.SetColumnSpan(commands, 2);
+        edit = Command("编辑…", () => Edit(Selected));
+        move = Command("移动到…", () => ShowMenu(Selected, move!.PointToScreen(new Point(0, move.Height)), true));
+        remove = Command("移除书签", () => Remove(Selected));
+        var done = Command("关闭", Close);
+        done.DialogResult = DialogResult.Cancel;
+        newTab = Command("新标签打开", () => Pick(true));
+        open = Command("打开", () => Pick(false), primary: true);
+        commands.Controls.Add(edit, 0, 0);
+        commands.Controls.Add(move, 1, 0);
+        commands.Controls.Add(remove, 2, 0);
+        commands.Controls.Add(done, 4, 0);
+        commands.Controls.Add(newTab, 5, 0);
+        commands.Controls.Add(open, 6, 0);
         CancelButton = done;
         AcceptButton = open;
         groups.AfterSelect += (_, _) =>
@@ -153,23 +220,117 @@ internal sealed class BookmarkManager : Form
         {
             ApplyMetrics();
             RefreshTree(Tree.Root);
-            search.Focus();
+            list.Focus();
         };
         DpiChanged += (_, _) => BeginInvoke(ApplyMetrics);
         bar.Changed += RefreshView;
     }
 
+    private void TransferBookmarks(bool importing, Action save)
+    {
+        using FileDialog dialog = importing ? new OpenFileDialog { Title = "导入书签" } :
+            new SaveFileDialog { Title = "导出全部书签", FileName = $"YL-Explorer-书签-{DateTime.Today:yyyyMMdd}" };
+        const string formats = "YL-Explorer 书签 (*.json)|*.json|HTML 书签 (*.html, *.htm)|*.html;*.htm|XBEL 书签 (*.xml, *.xbel)|*.xml;*.xbel";
+        dialog.Filter = importing ? "所有支持的书签文件|*.json;*.html;*.htm;*.xml;*.xbel|" + formats : formats;
+        dialog.RestoreDirectory = true;
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            if (!importing)
+            {
+                BookmarkBackup.Export(Tree, dialog.FileName);
+                count.Text = $"已导出全部书签和分组到 {Path.GetFileName(dialog.FileName)}";
+                return;
+            }
+            var plan = BookmarkBackup.Preview(Tree, dialog.FileName);
+            string skipped = $"跳过 {plan.Skipped} 个重复路径" +
+                (plan.Unsupported == 0 ? "。" : $"和 {plan.Unsupported} 个网页或不支持的链接。");
+            if (plan.Additions.Count == 0)
+            {
+                MessageBox.Show(this, $"没有可新增的书签或分组。已{skipped}",
+                    dialog.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            string summary = $"新增 {plan.Bookmarks} 个书签、{plan.Groups} 个分组，{skipped}";
+            if (MessageBox.Show(this, $"将{summary}\n同一级的同名分组会合并，已有书签保留原名称和位置。\n\n确定导入到书签栏吗？",
+                dialog.Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+            plan.Apply(save);
+            bar.Commit();
+            Navigate(Tree.Root);
+            count.Text = "已" + summary;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or
+            System.Text.Json.JsonException or System.Xml.XmlException or System.Text.DecoderFallbackException)
+        {
+            string reason = e switch
+            {
+                InvalidDataException => e.Message,
+                System.Text.Json.JsonException or System.Xml.XmlException or System.Text.DecoderFallbackException =>
+                    "文件格式或编码不正确。请选择 JSON、HTML 或 XBEL XML 书签文件。",
+                _ => "请检查文件权限、磁盘空间和文件占用后重试。"
+            };
+            MessageBox.Show(this, reason, importing ? "导入失败，原书签未更改" : "导出失败",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
     private void ApplyMetrics()
     {
-        int side = LogicalToDeviceUnits(16);
+        int side = LogicalToDeviceUnits(18);
         icons.Images.Clear();
-        icons.ImageSize = new Size(side, side);
-        icons.Images.Add(NavigationButton.FolderImage(side));
+        icons.ImageSize = new Size(side, LogicalToDeviceUnits(30));
+        void AddImage(Image image)
+        {
+            var bitmap = new Bitmap(side, icons.ImageSize.Height);
+            using (var g = Graphics.FromImage(bitmap))
+                g.DrawImage(image, 0, (bitmap.Height - side) / 2, side, side);
+            icons.Images.Add(bitmap);
+        }
+        using var folder = NavigationButton.FolderImage(side);
+        AddImage(folder);
         using var shortcut = SystemIcons.GetStockIcon(StockIconId.Folder,
             StockIconOptions.SmallIcon | StockIconOptions.LinkOverlay);
-        icons.Images.Add(shortcut.ToBitmap());
+        using var link = shortcut.ToBitmap();
+        AddImage(link);
         groups.ImageList = list.SmallImageList = icons;
-        groups.ItemHeight = LogicalToDeviceUnits(26);
+        groups.ItemHeight = LogicalToDeviceUnits(34);
+        groups.Indent = LogicalToDeviceUnits(22);
+    }
+
+    private void DrawGroup(object? sender, DrawTreeNodeEventArgs e)
+    {
+        if (e.Node is not { } node) return;
+        var row = new Rectangle(0, e.Bounds.Top, groups.ClientSize.Width, groups.ItemHeight);
+        bool selected = node == groups.SelectedNode;
+        var color = selected ? AppTheme.Primary : AppTheme.Ink;
+        int P(int n) => LogicalToDeviceUnits(n);
+        using var paper = new SolidBrush(AppTheme.Paper);
+        e.Graphics.FillRectangle(paper, row);
+        if (selected || node == hover)
+        {
+            using var fill = new SolidBrush(AppTheme.Selection);
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            e.Graphics.FillRoundedRectangle(fill, Rectangle.Inflate(row, -1, -P(1)), new Size(P(12), P(12)));
+            using var accent = new SolidBrush(AppTheme.Primary);
+            e.Graphics.FillRoundedRectangle(accent, new Rectangle(P(2), row.Top + (row.Height - P(18)) / 2,
+                P(3), P(18)), new Size(P(1), P(1)));
+        }
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
+            TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
+        int x = node.Bounds.Left;
+        int icon = x - icons.ImageSize.Width - P(2);
+        if (node.Nodes.Count > 0)
+            TextRenderer.DrawText(e.Graphics, node.IsExpanded ? FluentIcons.ChevronDown12 : FluentIcons.ChevronRight12,
+                chevron, new Rectangle(icon - groups.Indent + P(2), row.Top, groups.Indent, row.Height),
+                color, flags | TextFormatFlags.HorizontalCenter);
+        if (icons.Images.Count > 0)
+            icons.Draw(e.Graphics, icon, row.Top + (row.Height - icons.ImageSize.Height) / 2, 0);
+        TextRenderer.DrawText(e.Graphics, node.Text, groups.Font,
+            new Rectangle(x + P(3), row.Top, Math.Max(0, row.Width - x - P(6)), row.Height),
+            color, flags | TextFormatFlags.EndEllipsis);
+        if (selected && groups.Focused && ShowFocusCues)
+            ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(row, -2, -2));
     }
 
     private void Navigate(Favorite group)
@@ -291,6 +452,7 @@ internal sealed class BookmarkManager : Form
             }
         }
         finally { list.EndUpdate(); refreshing = false; }
+        heading.Text = term.Length > 0 ? "搜索结果" : Current.Name;
         count.Text = term.Length > 0 ? $"找到 {list.Items.Count} 项" :
             list.Items.Count == 0 ? "这里还没有书签。将其他分组里的书签拖到左侧对应分组即可。" :
             $"{list.Items.Count} 项    ·    拖到左侧分组可移动，拖到「书签栏」可移回顶层。";
@@ -363,6 +525,10 @@ internal sealed class BookmarkManager : Form
             bar.Changed -= RefreshView;
             actions.Dispose();
             icons.Dispose();
+            glyph.Dispose();
+            chevron.Dispose();
+            titleFont.Dispose();
+            sectionFont.Dispose();
         }
         base.Dispose(disposing);
     }

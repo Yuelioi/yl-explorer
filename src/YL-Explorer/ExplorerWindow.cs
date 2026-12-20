@@ -640,7 +640,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
 
     private void ShowFavorites()
     {
-        using var dialog = new BookmarkManager(bookmarks);
+        using var dialog = new BookmarkManager(bookmarks, SaveWorkspace);
         if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Picked is not { } picked) return;
         if (picked.IsGroup) OpenBookmarkGroup(picked.Locations());
         else GoTo(picked.Path, dialog.NewTab);
@@ -849,14 +849,16 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
             BookmarkPane: bookmarkLayout, TabPane: tabLayout);
     }
 
+    private void SaveWorkspace()
+    {
+        if (session != null) session.Save(this, closing);
+        else if (workspacePath != null) CaptureWorkspace().Save(workspacePath);
+    }
+
     private void Persist()
     {
         if (!started || workspacePath is null) return;
-        try
-        {
-            if (session != null) session.Save(this, closing);
-            else CaptureWorkspace().Save(workspacePath);
-        }
+        try { SaveWorkspace(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         { status.Text = "无法保存标签和书签：" + e.Message; }
     }
@@ -878,6 +880,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         if (disposing)
         {
             closing = true;
+            UnregisterFolder();
             followTimer.Dispose();
             saveTimer.Dispose();
             tips.Dispose();

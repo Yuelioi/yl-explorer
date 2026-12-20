@@ -54,7 +54,7 @@ internal sealed class QuickerBridge : IDisposable
                 stream.ReadExactly(bytes);
             }
             var request = QuickerRequest.Parse(bytes, out id);
-            if (Elevated()) throw QuickerError.Denied();
+            if (Elevated()) throw QuickerError.Denied("连接程序以管理员身份运行。请用普通权限启动 Quicker 和 YL-Explorer，再重试。");
             bool running = Mutex.TryOpenExisting(@"Local\" + LaunchPipe.SessionName, out var mutex);
             mutex?.Dispose();
             if (!running)
@@ -65,7 +65,8 @@ internal sealed class QuickerBridge : IDisposable
                     throw new QuickerError("notRunning", "请先打开 YL-Explorer。");
                 }
                 var (workspace, recovered) = Workspace.Read(Workspace.DefaultPath);
-                if (recovered || workspace.Options?.QuickerEnabled != true) throw QuickerError.Denied();
+                if (recovered) throw QuickerError.Denied("无法从当前配置确认授权。请打开 YL-Explorer，在「设置 → 系统集成」中重新开启 Quicker 访问。");
+                if (workspace.Options?.QuickerEnabled != true) throw QuickerError.Disabled();
                 _ = request.Paths();
                 using var launcher = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--quicker-launch")
                     { UseShellExecute = false, CreateNoWindow = true }) ?? throw new InvalidOperationException();
@@ -132,7 +133,7 @@ internal sealed class QuickerBridge : IDisposable
         using var pipe = new NamedPipeClientStream(".", Name, PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Identification);
         try { await pipe.ConnectAsync(running ? 2500 : 8000, deadline.Token); }
-        catch (TimeoutException) { throw new QuickerError("notRunning", "无法连接，请确认 YL-Explorer 已更新并开启 Quicker。"); }
+        catch (TimeoutException) { throw new QuickerError("notRunning", "连接超时。请退出所有 YL-Explorer 窗口，重新打开后再试。"); }
         await Write(pipe, bytes, deadline.Token);
         return await Read(pipe, deadline.Token);
     }
@@ -178,8 +179,10 @@ internal sealed class QuickerBridge : IDisposable
                     byte[] reply;
                     try
                     {
-                        if (!GetNamedPipeClientSessionId(pipe.SafePipeHandle, out int caller) || caller != sessionId || Elevated())
-                            throw QuickerError.Denied();
+                        if (!GetNamedPipeClientSessionId(pipe.SafePipeHandle, out int caller) || caller != sessionId)
+                            throw QuickerError.Denied("无法确认同一登录会话。请在同一个 Windows 桌面中启动 Quicker 和 YL-Explorer。");
+                        if (Elevated())
+                            throw QuickerError.Denied("YL-Explorer 正在以管理员身份运行。请退出所有窗口，使用普通权限重新启动。");
                         var result = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
                         var ct = limit.Token;
                         ui.Post(async _ =>

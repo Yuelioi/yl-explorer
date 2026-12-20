@@ -535,11 +535,53 @@ internal sealed partial class ExplorerWindow
                 await ExpectPath(first.Active!, location);
                 // A closing owner can release the dialog before the caller leaves its using scope.
                 using (var dialog = new SettingsDialog(first.Options, first.ViewChoices, first.CommandsDirectory,
-                    (_, _) => throw new InvalidOperationException("Closing settings saved changes")))
+                    (_, _) => throw new InvalidOperationException("Closing settings saved changes"),
+                    _ => throw new InvalidOperationException("Opening settings changed Quicker access")))
+                {
+                    // Exercise horizontal anchoring at 2x. The monitor DPI (and thus the
+                    // footer height in device units) stays unchanged in this test.
+                    var dpi = dialog.CurrentAutoScaleDimensions;
+                    dialog.AutoScaleDimensions = new SizeF(dpi.Width / 2, dpi.Height);
+                    dialog.Width += 20;
+                    foreach (var page in dialog.Controls.OfType<Panel>().Where(p => p.AutoScroll))
+                        if (!page.Controls.Cast<Control>().Any(c => c.Width > 0 && c.Left < page.ClientSize.Width))
+                            throw new InvalidOperationException($"Empty settings page after scaling: {page.AccessibleName}");
+                    foreach (var action in new[] { dialog.AcceptButton, dialog.CancelButton })
+                        if (action is not Control button || !button.Parent!.ClientRectangle.Contains(button.Bounds))
+                            throw new InvalidOperationException("Settings action outside the footer after scaling");
                     dialog.Close();
+                }
                 first.NewWindow();
                 var second = session.Windows[1];
                 await ExpectPath(second.Active!, location);
+                var before = first.Options;
+                var views = new QuickerRequest("access", "views", new(), null);
+                first.SaveQuicker(true);
+                if (session.Windows.Any(w => w.Options != (before with { QuickerEnabled = true })) ||
+                    Workspace.Read(path).State.Options?.QuickerEnabled != true)
+                    throw new InvalidOperationException("Quicker grant was not saved for all windows");
+                await session.HandleQuicker(views, CancellationToken.None);
+                // Prevent atomic replacement and verify that a failed revoke is never reported as successful.
+                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    try
+                    {
+                        second.SaveQuicker(false);
+                        throw new InvalidOperationException("Quicker revoke ignored a locked workspace");
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                }
+                if (session.Windows.Any(w => !w.Options.QuickerEnabled) || Workspace.Read(path).State.Options?.QuickerEnabled != true)
+                    throw new InvalidOperationException("A failed Quicker change left inconsistent permissions");
+                second.SaveQuicker(false);
+                if (session.Windows.Any(w => w.Options != before) || Workspace.Read(path).State.Options?.QuickerEnabled != false)
+                    throw new InvalidOperationException("Quicker revocation did not persist");
+                try
+                {
+                    await session.HandleQuicker(views, CancellationToken.None);
+                    throw new InvalidOperationException("Quicker query succeeded after revocation");
+                }
+                catch (QuickerError e) when (e.Code == "accessDenied") { }
                 first.SavePreferences(custom, first.ViewChoices with { Bookmarks = false, Preview = false, Collapse = true });
                 if (second.Options != custom || !second.showBookmarks || first.showBookmarks || !first.ribbon.Collapsed)
                     throw new InvalidOperationException("Global settings and per-window choices were mixed");
@@ -593,6 +635,16 @@ internal sealed partial class ExplorerWindow
                 first.SavePreferences(custom with { ReuseExternal = true }, first.ViewChoices with { Restore = false });
                 first.AddExternal(location, false);
                 if (first.tabs.Count != 1) throw new InvalidOperationException("External folder was duplicated");
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                bool Pending() => !limit.IsCancellationRequested;
+                if (Preferences.Default.EnhancedFolderRouting || await first.RevealExternal(location, path, Pending))
+                    throw new InvalidOperationException("File reveal was active without permission");
+                first.SavePreferences(first.Options with { EnhancedFolderRouting = true }, first.ViewChoices);
+                if (await first.RevealExternal(location, path, () => false) ||
+                    !await first.RevealExternal(location, path, Pending) || !first.StillRevealed(path) ||
+                    first.tabs.Count != 1 || !second.Options.EnhancedFolderRouting)
+                    throw new InvalidOperationException("Enhanced routing did not reuse the folder and select the exact file");
+                first.Active!.CheckShellSelection(path);
                 session.ExitAll();
             }
             using (var restart = new ExplorerSession(path, true))
@@ -600,11 +652,14 @@ internal sealed partial class ExplorerWindow
                 restart.Start([], false);
                 var window = restart.Windows.Single();
                 await ExpectPath(window.Active!, location);
-                if (window.RestoreEnabled || window.Options.Theme != BarTheme.Dark || window.Options.TabWidth != 144 ||
+                if (!window.Options.EnhancedFolderRouting || window.RestoreEnabled ||
+                    window.Options.Theme != BarTheme.Dark || window.Options.TabWidth != 144 ||
                     window.Options.HiddenNavigationItems != custom.HiddenNavigationItems ||
                     window.Options.WheelSwitch || window.Options.Binding(TabAction.New) != (Keys.Control | Keys.J))
                     throw new InvalidOperationException("Preferences were lost when session restore was disabled");
                 window.SavePreferences(Preferences.Default with { Home = Preferences.QuickAccess }, window.ViewChoices);
+                if (window.StillRevealed(path) || Workspace.Read(path).State.Options?.EnhancedFolderRouting != false)
+                    throw new InvalidOperationException("Enhanced routing remained enabled after disabling it");
                 window.navigation.Follow(ExplorerPane.ThisPc);
                 await WaitUntil(() => Same(window.navigation.SelectedLocation(), ExplorerPane.ThisPc),
                     "Restoring navigation items did not make This PC selectable");

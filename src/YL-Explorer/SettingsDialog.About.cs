@@ -9,6 +9,8 @@ internal sealed partial class SettingsDialog
 {
     private const string Download = "https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0";
     private const string ProductPage = "https://apps.yuelili.com/software/yl-explorer";
+    private const string AuthorGitHub = "https://github.com/Yuelioi";
+    private const string AuthorBilibili = "https://space.bilibili.com/4279370";
     private const string UpdateUrl = "https://apps.yuelili.com/api/v1/software/yl-explorer/download-config?platform=windows&architecture=amd64&channel=stable";
     private static readonly Version LocalVersion = new(Application.ProductVersion.Split('+')[0]);
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
@@ -16,11 +18,12 @@ internal sealed partial class SettingsDialog
 
     private void AboutPage()
     {
-        Group("当前版本");
+        Group("应用信息");
         var product = Row(82);
-        Caption(product, $"YL-Explorer  {LocalVersion}", 18, 10, product.Width - 178, 30, bold).Anchor = Across;
-        var message = Caption(product, "手动检查月离软件站的 Windows x64 稳定版。", 18, 37, product.Width - 175, 38, color: Muted);
+        Caption(product, $"YL-Explorer  {LocalVersion}", 18, 10, product.Width - 304, 30, bold).Anchor = Across;
+        var message = Caption(product, "手动检查月离软件站的 Windows x64 稳定版。", 18, 37, product.Width - 304, 38, color: Muted);
         message.Anchor = Across;
+        ActionButton(product, "官网", product.Width - 276, 24, 124, () => OpenPage(ProductPage));
         var update = ActionButton(product, "检查更新", product.Width - 142, 24, 124, null);
         bool available = false;
         update.Click += async (_, _) =>
@@ -48,6 +51,11 @@ internal sealed partial class SettingsDialog
             { if (!IsDisposed) message.Text = "未能获取版本信息，请检查网络后重试。"; }
             finally { if (!IsDisposed) update.Enabled = true; }
         };
+        var author = Row();
+        Caption(author, "作者: 月离", 18, 0, author.Width - 304, author.Height, bold).Anchor = Across;
+        ActionButton(author, "GitHub 主页", author.Width - 276, 10, 124, () => OpenPage(AuthorGitHub));
+        ActionButton(author, "B 站主页", author.Width - 142, 10, 124, () => OpenPage(AuthorBilibili));
+
         Group("运行环境");
         var runtime = Row(83);
         Caption(runtime, $"{RuntimeInformation.FrameworkDescription}  ·  {RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}", 18, 10,
@@ -79,7 +87,7 @@ internal sealed partial class SettingsDialog
         });
         Group("使用提示");
         var note = Row(62);
-        Caption(note, "移动便携版前，请在「系统集成」恢复已启用的设置。\n升级时先退出所有窗口，再运行新版或安装包。", 18, 0, note.Width - 36, note.Height).Anchor = Across;
+        Caption(note, "移动便携版前，请在「系统集成」关闭 Windows 集成。\n升级时先退出所有窗口，再运行新版或安装包。", 18, 0, note.Width - 36, note.Height).Anchor = Across;
     }
 
     // Explicit allowlist for public issue reports. Never include a user, machine,

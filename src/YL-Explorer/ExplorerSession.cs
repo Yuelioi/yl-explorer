@@ -7,6 +7,7 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
     private bool starting, exiting;
     private ExplorerWindow? recent;
     private SynchronizationContext? context;
+    private ExplorerRevealMonitor? revealMonitor;
     internal List<Favorite> Favorites { get; } = [];
     internal IReadOnlyList<ExplorerWindow> Windows => windows;
     internal bool RestoreTabs { get; set; } = true;
@@ -15,8 +16,8 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
     internal void Start(string[] args, bool shell)
     {
         var (state, recovered) = Workspace.Read(path);
-        if (recovered && state.Options is { QuickerEnabled: true } restored)
-            state = state with { Options = restored with { QuickerEnabled = false } };
+        if (recovered && state.Options is { } restored)
+            state = state with { Options = restored with { QuickerEnabled = false, EnhancedFolderRouting = false } };
         AppTheme.Configure((state.Options ?? Preferences.Default).Theme);
         Favorites.AddRange(state.Favorites);
         RestoreTabs = state.RestoreTabs;
@@ -28,10 +29,37 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
                     Open(state.ForWindow(secondary), [], false, false);
             recent = Open(state, args, shell, recovered);
             context = SynchronizationContext.Current;
+            try { SetEnhancedRouting(recent.Options.EnhancedFolderRouting); }
+            catch (IOException e) { recent.Notify(e.Message); }
             // Only a missing workspace is a first run. Restores and additional windows never start a tour.
             if (!recovered && ReferenceEquals(state, Workspace.Empty)) recent.StartGuide();
         }
         finally { starting = false; }
+    }
+
+    internal void SetEnhancedRouting(bool enabled)
+    {
+        if (testing) return;
+        if (enabled) revealMonitor ??= new ExplorerRevealMonitor(RevealTarget);
+        else
+        {
+            revealMonitor?.Dispose();
+            revealMonitor = null;
+        }
+    }
+
+    private ExplorerWindow? RevealTarget(string folder)
+    {
+        if (exiting || recent == null || !recent.Options.EnhancedFolderRouting || !recent.Enabled)
+            return null;
+        return recent.Options.ReuseExternal
+            ? windows.Find(w => w.Enabled && w.HasLocation(folder)) ?? recent : recent;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) revealMonitor?.Dispose();
+        base.Dispose(disposing);
     }
 
     private ExplorerWindow Open(Workspace state, string[] args, bool shell, bool recovered, ExplorerWindow.FolderTab? incoming = null)

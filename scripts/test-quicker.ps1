@@ -24,7 +24,7 @@ function Set-Fixture([bool]$Enabled) {
         Split=@{Peer=1;RightActive=$false;Percent=50}
     } | ConvertTo-Json -Depth 6 | Set-Content $workspace -Encoding utf8NoBOM
 }
-function Invoke-Qfm([string]$Op, $Params=@{}, $Target=$null, $ErrorCode='', [string]$Cancel='', $Raw='') {
+function Invoke-Qfm([string]$Op, $Params=@{}, $Target=$null, $ErrorCode='', [string]$Cancel='', $Raw='', [switch]$ReturnMessage) {
     $start = [Diagnostics.ProcessStartInfo]::new($exe)
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $start.RedirectStandardError = $true
@@ -62,6 +62,7 @@ function Invoke-Qfm([string]$Op, $Params=@{}, $Target=$null, $ErrorCode='', [str
         Assert-Result ($response.version -eq 1 -and $response.requestId -ceq $expected) 'Wrong response identity'
         if ($ErrorCode) {
             Assert-Result ($response.status -eq 'error' -and $response.error.code -ceq $ErrorCode) "Expected $ErrorCode for $Op, got $($stdout.Result)"
+            if ($ReturnMessage) { return $response.error.message }
             return
         }
         Assert-Result ($response.status -eq 'ok') "$Op failed $($stdout.Result)"
@@ -86,7 +87,12 @@ try {
     Invoke-Qfm unknown -ErrorCode unsupported
     Invoke-Qfm views @{unexpected=1} -ErrorCode invalidArgument
     Set-Fixture $false
-    Invoke-Qfm openFolder @{path=$left} -ErrorCode accessDenied
+    $disabled = Invoke-Qfm openFolder @{path=$left} -ErrorCode accessDenied -ReturnMessage
+    Set-Fixture $true
+    Move-Item -LiteralPath $workspace -Destination "$workspace.bak"
+    $recovered = Invoke-Qfm openFolder @{path=$left} -ErrorCode accessDenied -ReturnMessage
+    Assert-Result ($disabled -and $recovered -and $disabled -ne $recovered) 'Missing distinct access guidance'
+    Assert-Result ((Invoke-Qfm views).items.Count -eq 0) 'Recovered authorization started GUI'
     Set-Fixture $true
     Invoke-Qfm reveal @{paths=@([IO.Path]::GetPathRoot($left))} -ErrorCode invalidArgument
     Invoke-Qfm openFolder @{path='not-absolute'} -ErrorCode invalidArgument

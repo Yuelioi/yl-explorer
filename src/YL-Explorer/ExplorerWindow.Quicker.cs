@@ -7,7 +7,7 @@ internal sealed partial class ExplorerSession
     internal async Task<byte[]> HandleQuicker(QuickerRequest request, CancellationToken ct)
     {
         if (exiting || recent == null) throw QuickerError.Gone();
-        if (!recent.Options.QuickerEnabled) throw QuickerError.Denied();
+        if (!recent.Options.QuickerEnabled) throw QuickerError.Disabled();
         var window = recent;
         if (request.Target is { } target)
         {
@@ -28,7 +28,8 @@ internal sealed partial class ExplorerSession
         string[] paths = await Task.Run(request.Paths, ct);
         ct.ThrowIfCancellationRequested();
         if (exiting || !windows.Contains(window)) throw QuickerError.Gone();
-        if (!window.Options.QuickerEnabled || !window.Enabled) throw QuickerError.Denied();
+        if (!window.Options.QuickerEnabled) throw QuickerError.Disabled();
+        if (!window.Enabled) throw QuickerError.WindowBusy();
         if (request.Op == "setSelection") return window.QuickerSelect(request, paths);
         bool reveal = request.Op == "reveal";
         string folder = reveal ? Path.GetDirectoryName(paths[0])! : paths[0];
@@ -155,8 +156,9 @@ internal sealed partial class ExplorerWindow
         {
             ct.ThrowIfCancellationRequested();
             if (closing || pane.IsDisposed || pane.FindForm() != this) throw QuickerError.Gone();
-            if (!Options.QuickerEnabled) throw QuickerError.Denied();
-            if (Current != tab || !Enabled) throw QuickerError.Changed();
+            if (!Options.QuickerEnabled) throw QuickerError.Disabled();
+            if (!Enabled) throw QuickerError.WindowBusy();
+            if (Current != tab) throw QuickerError.Changed();
             if (!pane.Navigating && pane.Results == null && pane.FolderPath == folder)
             {
                 if (navigate) return request.Ok(new { location = LocationOf(tab) });

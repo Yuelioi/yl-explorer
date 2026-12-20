@@ -2,16 +2,21 @@ using System.Drawing.Drawing2D;
 
 namespace YLExplorer;
 
-internal sealed partial class SettingsDialog
+internal static partial class AppTheme
 {
+    internal static Color Canvas => Dark ? Color.FromArgb(24, 26, 30) : Color.FromArgb(245, 247, 250);
+    internal static Color Edge => Dark ? Color.FromArgb(54, 57, 63) : Color.FromArgb(228, 232, 238);
+    internal static Color Primary => Dark ? Accent : Color.FromArgb(15, 100, 205);
+    internal static Color OnPrimary => Dark ? Color.FromArgb(17, 35, 52) : Color.White;
+
     // Each row paints only its own slice, so a long group can scroll without a group-sized bitmap.
-    private sealed class SettingRow : Panel
+    internal sealed class DialogCard : Panel
     {
         private readonly bool first;
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         internal bool Last { get; set; } = true;
 
-        internal SettingRow(bool first)
+        internal DialogCard(bool first = true)
         {
             this.first = first;
             BackColor = AppTheme.Paper;
@@ -35,14 +40,16 @@ internal sealed partial class SettingsDialog
         }
     }
 
-    private sealed class SettingsButton : Button
+    internal sealed class CommandButton : Button
     {
         private readonly bool primary;
         private bool hot;
 
-        internal SettingsButton(bool primary)
+        internal CommandButton(bool primary = false)
         {
             this.primary = primary;
+            ForeColor = primary ? OnPrimary : Ink;
+            UseMnemonic = false;
             DoubleBuffered = true;
             FlatStyle = FlatStyle.Flat;
         }

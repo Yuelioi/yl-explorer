@@ -42,7 +42,7 @@ internal sealed partial class ExplorerWindow
 
     private void ShowSettings(SettingsPage page = SettingsPage.General)
     {
-        using var dialog = new SettingsDialog(Options, ViewChoices, CommandsDirectory, SavePreferences, page);
+        using var dialog = new SettingsDialog(Options, ViewChoices, CommandsDirectory, SavePreferences, SaveQuicker, page);
         dialog.ShowDialog(this);
         if (closing) return;
         if (dialog.OpenCommands) OpenTab(CommandsDirectory, false);
@@ -77,6 +77,8 @@ internal sealed partial class ExplorerWindow
         bool rootsChanged = navigation.Configure(value.HiddenNavigationItems, value.ExpandComputer);
         bool followChanged = Options.FollowFolder != value.FollowFolder;
         Options = value;
+        if (value.EnhancedFolderRouting) QueueShellRegistration();
+        else UnregisterFolder();
         if (rootsChanged || followChanged) QueueFolderFollow();
         if (AppTheme.Resolve(value.Theme) != AppTheme.Current) AppTheme.Configure(value.Theme);
         bool themeChanged = paintedTheme != AppTheme.Current;
@@ -118,6 +120,7 @@ internal sealed partial class ExplorerWindow
 
     private void ApplyPreferences(Preferences options, WindowOptions view)
     {
+        session?.SetEnhancedRouting(options.EnhancedFolderRouting);
         if (session != null) session.RestoreTabs = view.Restore;
         restoreTabs = view.Restore;
         foreach (var window in session?.Windows ?? [this]) window.SetPreferences(options);
@@ -134,6 +137,27 @@ internal sealed partial class ExplorerWindow
         UpdateCommands();
     }
 
+    private void SaveQuicker(bool enabled)
+    {
+        // The session may pick a different window as the workspace's primary.
+        // Change only this permission, without applying the dialog's pending edits.
+        var windows = session?.Windows ?? [this];
+        var previous = Options.QuickerEnabled;
+        if (previous == enabled) return;
+        void Apply(bool value)
+        {
+            foreach (var window in windows)
+                window.Options = window.Options with { QuickerEnabled = value };
+        }
+        Apply(enabled);
+        try { SaveWorkspace(); }
+        catch
+        {
+            Apply(previous);
+            throw;
+        }
+    }
+
     private void SavePreferences(Preferences options, WindowOptions view)
     {
         var previous = Options;
@@ -141,8 +165,7 @@ internal sealed partial class ExplorerWindow
         try
         {
             ApplyPreferences(options, view);
-            if (session != null) session.Save(this, false);
-            else if (workspacePath != null) CaptureWorkspace().Save(workspacePath);
+            SaveWorkspace();
         }
         catch
         {

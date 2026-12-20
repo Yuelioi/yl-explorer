@@ -50,6 +50,30 @@ internal sealed partial class ExplorerWindow
         catch (System.Runtime.InteropServices.COMException) { status.Text = "刷新失败，请检查文件夹是否仍可访问。"; }
     }
 
+    internal async Task<bool> RevealExternal(string folder, string file, Func<bool> pending)
+    {
+        if (closing || switching || !Enabled || !Options.EnhancedFolderRouting || !pending()) return false;
+        int existing = Options.ReuseExternal
+            ? tabs.FindIndex(t => t.SearchQuery == null && Same(t.Location, folder)) : -1;
+        if (existing >= 0) Select(existing);
+        else if (OpenTab(folder, false) == null) return false;
+
+        var tab = Current;
+        if (tab?.Pane is not { } pane) return false;
+        int request = ++tab.RevealRequest;
+        while (pending() && !closing && Enabled && Current == tab && !pane.IsDisposed &&
+            pane.FindForm() == this && request == tab.RevealRequest && Options.EnhancedFolderRouting)
+        {
+            if (!pane.Navigating && pane.Results == null && Same(pane.FolderPath, folder) && pane.SelectChild(file))
+                return true;
+            await Task.Delay(60);
+        }
+        return false;
+    }
+
+    internal bool StillRevealed(string file) => !closing && Enabled && Options.EnhancedFolderRouting &&
+        Active is { Navigating: false, Results: null } pane && Same(pane.SelectedFile(), file);
+
     private void RevealFile(string file, bool newTab)
     {
         var folder = Path.GetDirectoryName(file);

@@ -32,6 +32,10 @@ internal sealed record Preferences
     public bool ExpandComputer { get; init; } = true;
     public NavigationItem HiddenNavigationItems { get; init; }
     public bool ConfirmClose { get; init; }
+    public bool MinimizeToTray { get; init; }
+    public bool CloseToTray { get; init; }
+    public bool StartInTray { get; init; }
+    internal bool UseTray => MinimizeToTray || CloseToTray || StartInTray;
     public int TabWidth { get; init; } = 196;
     public int TabSearchRows { get; init; } = 12;
     public BarTheme Theme { get; init; } = BarTheme.System;

@@ -41,7 +41,7 @@ internal sealed partial class ExplorerWindow
     private ToolStripMenuItem SettingsItem() => new("设置…", null, (_, _) => ShowSettings())
         { ShortcutKeyDisplayString = Options.ShortcutsEnabled ? "Ctrl+," : "" };
 
-    private void ShowSettings(SettingsPage page = SettingsPage.General)
+    internal void ShowSettings(SettingsPage page = SettingsPage.General)
     {
         using var dialog = new SettingsDialog(Options, ViewChoices, CommandsDirectory, SavePreferences, SaveQuicker, page);
         dialog.ShowDialog(this);
@@ -79,6 +79,8 @@ internal sealed partial class ExplorerWindow
         bool rootsChanged = navigation.Configure(value.HiddenNavigationItems, value.ExpandComputer);
         bool followChanged = Options.FollowFolder != value.FollowFolder;
         Options = value;
+        tips.SetToolTip(closeWindow, value.CloseToTray ? "隐藏到托盘" : "关闭窗口");
+        tips.SetToolTip(minimize, value.MinimizeToTray ? "最小化到托盘" : "最小化");
         if (value.EnhancedFolderRouting) QueueShellRegistration();
         else UnregisterFolder();
         if (rootsChanged || followChanged) QueueFolderFollow();
@@ -167,6 +169,8 @@ internal sealed partial class ExplorerWindow
         try
         {
             ApplyPreferences(options, view);
+            // Only hide the icon and reveal other windows once saving succeeds.
+            if (options.UseTray) session?.SetTray(true);
             if (newDirectory == null) SaveWorkspace();
             else if (session != null) session.Save(this, false, newDirectory);
             else throw new IOException("此窗口无法更改配置目录。");
@@ -174,7 +178,9 @@ internal sealed partial class ExplorerWindow
         catch
         {
             ApplyPreferences(previous, previousView);
+            session?.SetTray(previous.UseTray);
             throw;
         }
+        if (!options.UseTray) session?.SetTray(false);
     }
 }

@@ -15,14 +15,16 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
     internal bool RestoreTabs { get; set; } = true;
     internal bool Exiting => exiting;
 
-    internal void Start(string[] args, bool shell)
+    internal void Start(string[] args, bool shell, bool allowTrayStart = true)
     {
         var (state, recovered) = Workspace.Read(WorkspacePath);
         if (ReferenceEquals(state, Workspace.Empty) && WorkspacePath != Workspace.DefaultPath && !testing)
             throw new IOException($"无法读取配置文件及其备份，请检查文件或访问权限。\n{WorkspacePath}");
         if (recovered && state.Options is { } restored)
             state = state with { Options = restored with { QuickerEnabled = false, EnhancedFolderRouting = false } };
-        AppTheme.Configure((state.Options ?? Preferences.Default).Theme);
+        var options = state.Options ?? Preferences.Default;
+        AppTheme.Configure(options.Theme);
+        bool hidden = allowTrayStart && !recovered && !shell && args.Length == 0 && options.StartInTray;
         Favorites.AddRange(state.Favorites);
         RestoreTabs = state.RestoreTabs;
         starting = true;
@@ -30,8 +32,9 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
         {
             if (state.RestoreTabs && state.OtherWindows != null)
                 foreach (var secondary in state.OtherWindows)
-                    Open(state.ForWindow(secondary), [], false, false);
-            recent = Open(state, args, shell, recovered);
+                    Open(state.ForWindow(secondary), [], false, false, hidden: hidden);
+            recent = Open(state, args, shell, recovered, hidden: hidden);
+            SetTray(options.UseTray);
             context = SynchronizationContext.Current;
             try { SetEnhancedRouting(recent.Options.EnhancedFolderRouting); }
             catch (IOException e) { recent.Notify(e.Message); }
@@ -62,11 +65,16 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) revealMonitor?.Dispose();
+        if (disposing)
+        {
+            revealMonitor?.Dispose();
+            tray?.Dispose();
+        }
         base.Dispose(disposing);
     }
 
-    private ExplorerWindow Open(Workspace state, string[] args, bool shell, bool recovered, ExplorerWindow.FolderTab? incoming = null)
+    private ExplorerWindow Open(Workspace state, string[] args, bool shell, bool recovered,
+        ExplorerWindow.FolderTab? incoming = null, bool hidden = false)
     {
         var form = new ExplorerWindow(args, testing, shell, WorkspacePath, this);
         windows.Add(form);
@@ -80,6 +88,13 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
             if (windows.Count == 0 && !testing) ExitThread();
         };
         Application.AddMessageFilter(form);
+        if (hidden)
+        {
+            // Create the native host for Shell and IPC without showing a taskbar button.
+            _ = form.Handle;
+            form.LoadState(args, shell, state, recovered, incoming);
+            return form;
+        }
         // Load runs after child handles and DPI metrics are ready, before the
         // first visible frame. Never expose the default layout while restoring tabs.
         void Initialize(object? sender, EventArgs e)
@@ -103,7 +118,7 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
         var state = source.CaptureWorkspace();
         var pos = state.Position!;
         var start = point.HasValue ? new Point(point.Value.X - 80, point.Value.Y - 42) :
-            new Point(source.Left + 32, source.Top + 32);
+            new Point(pos.X + 32, pos.Y + 32);
         return Open(state with
         {
             Tabs = [tab], Selected = 0, Split = null, RestoreTabs = true, Position = pos with { X = start.X, Y = start.Y, Maximized = false }
@@ -155,13 +170,21 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
     internal void ExitAll()
     {
         if (exiting || windows.Count == 0) return;
-        if (!testing && windows[0].Options.ConfirmClose && windows.Any(w => w.TabCount > 1) &&
-            MessageBox.Show(recent ?? windows[0], $"退出全部 {windows.Count} 个窗口并关闭其中的 {windows.Sum(w => w.TabCount)} 个标签？",
+        var owner = recent ?? windows[0];
+        if (!testing && owner.Options.ConfirmClose && windows.Any(w => w.TabCount > 1))
+        {
+            if (!owner.Visible) owner.RestoreWindow();
+            if (MessageBox.Show(owner, $"退出全部 {windows.Count} 个窗口并关闭其中的 {windows.Sum(w => w.TabCount)} 个标签？",
                 "退出月离文件管理器", MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
-        try { Save(recent ?? windows[0], false); }
+        }
+        try { Save(owner, false); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        { (recent ?? windows[0]).Notify("未能保存窗口，请检查工作区后重试。" + e.Message); return; }
+        {
+            owner.RestoreWindow();
+            owner.Notify("未能保存窗口，请检查工作区后重试。" + e.Message);
+            return;
+        }
         exiting = true;
         foreach (var form in windows.ToArray()) form.Close();
     }

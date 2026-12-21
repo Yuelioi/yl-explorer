@@ -58,6 +58,13 @@ internal sealed partial class SettingsDialog
         OptionsRow("右侧窗格", ["关闭", "预览", "详细信息"], view.Preview ? 1 : view.Details ? 2 : 0,
             i => view = view with { Preview = i == 1, Details = i == 2 });
         ProfileDirectory();
+        Group("系统托盘");
+        Toggle("最小化到托盘", options.MinimizeToTray, v => options = options with { MinimizeToTray = v },
+            "从任务栏隐藏窗口。单击托盘图标恢复，右键可选择窗口。");
+        Toggle("关闭到托盘", options.CloseToTray, v => options = options with { CloseToTray = v },
+            "点击右上角 × 保留标签并隐藏窗口。要退出，请右键托盘图标。");
+        Toggle("启动时最小化到托盘", options.StartInTray, v => options = options with { StartInTray = v },
+            "直接启动时隐藏窗口。用 Win+E 或打开文件夹时仍会显示窗口。");
     }
 
     private void ProfileDirectory()

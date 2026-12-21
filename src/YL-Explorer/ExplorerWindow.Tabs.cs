@@ -78,7 +78,7 @@ internal sealed partial class ExplorerWindow
         if (destination.selected >= insert) destination.selected++;
         destination.tabs.Insert(insert, tab);
         destination.Select(insert);
-        destination.Activate();
+        destination.RestoreWindow();
         FinishTransfer(tab);
     }
 

@@ -7,6 +7,7 @@ internal sealed partial class ExplorerWindow
     private readonly Button minimize = new(), maximize = new(), closeWindow = new();
     private readonly Font captionFont = new("Segoe MDL2 Assets", 8f);
     private bool restoringFrame;
+    private FormWindowState lastVisibleState;
     private TabLayout tabLayout = new();
     private static readonly Color CaptionHover = Color.FromArgb(200, 207, 215);
     private const int HitClient = 1, HitCaption = 2, HitMaxButton = 9;
@@ -28,10 +29,10 @@ internal sealed partial class ExplorerWindow
             Controls.Add(button);
         }
 
-        Add(minimize, "\uE921", "最小化", () => WindowState = FormWindowState.Minimized);
+        Add(minimize, "\uE921", "最小化", MinimizeWindow);
         Add(maximize, "\uE922", "最大化", () => WindowState = WindowState == FormWindowState.Maximized
             ? FormWindowState.Normal : FormWindowState.Maximized);
-        Add(closeWindow, "\uE8BB", "关闭窗口", Close);
+        Add(closeWindow, "\uE8BB", "关闭窗口", CloseFromCaption);
         closeWindow.FlatAppearance.MouseOverBackColor = Color.FromArgb(232, 17, 35);
         closeWindow.FlatAppearance.MouseDownBackColor = Color.FromArgb(190, 14, 28);
         closeWindow.MouseEnter += (_, _) => closeWindow.ForeColor = Color.White;
@@ -53,6 +54,7 @@ internal sealed partial class ExplorerWindow
     {
         // Windows can send a final size change while the caption controls are being torn down.
         if (closing || Disposing || IsDisposed || maximize?.Parent == null || WindowState == FormWindowState.Minimized) return;
+        lastVisibleState = WindowState;
         bool full = WindowState == FormWindowState.Maximized;
         int height = ScalePx(full ? 28 : 31), button = ScalePx(46);
         int rail = tabLayout.OnLeft ? Math.Min(ScalePx(tabLayout.IconsOnly ? 48 : tabLayout.Width),
@@ -100,6 +102,23 @@ internal sealed partial class ExplorerWindow
 
     protected override void WndProc(ref Message m)
     {
+        // Taskbar and system menu use SC_MINIMIZE instead of our caption button.
+        if (m.Msg == 0x0112 && ((long)m.WParam & 0xfff0) == 0xf020 && CanHideToTray && Options.MinimizeToTray)
+        {
+            Hide();
+            return;
+        }
+        // ShowWindow(SW_MINIMIZE) can bypass SC_MINIMIZE. Wait for the state
+        // change to finish before hiding and resetting the hidden window.
+        if (m.Msg == 0x0005 && m.WParam == 1 && CanHideToTray && Options.MinimizeToTray)
+        {
+            BeginInvoke(() =>
+            {
+                if (!CanHideToTray || !Options.MinimizeToTray || WindowState != FormWindowState.Minimized) return;
+                Hide();
+                WindowState = lastVisibleState;
+            });
+        }
         if (m.Msg == 0x001A && started && !closing && IsHandleCreated) // WM_SETTINGCHANGE
         {
             BeginInvoke(() =>

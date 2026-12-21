@@ -314,6 +314,7 @@ internal sealed partial class ExplorerWindow
         {
             session.Start([root], false);
             var one = session.Windows.Single();
+            if (session.HasTray || !one.Visible) throw new InvalidOperationException("Tray enabled by default");
             await ExpectPath(one.Active!, root);
             if (one.guide is not { Step: 0 } tour)
                 throw new InvalidOperationException("A new workspace did not start the guide");
@@ -460,11 +461,34 @@ internal sealed partial class ExplorerWindow
             other.OpenTab(root, false, query: "方案");
             await WaitUntil(() => other.Active?.Results?.Query == "方案" && other.Active.Count(false) == 1,
                 "New tab search did not retain its scope");
+            one.SavePreferences(one.Options with { MinimizeToTray = true, CloseToTray = true, StartInTray = true },
+                one.ViewChoices);
+            one.maximize.PerformClick();
+            one.minimize.PerformClick();
+            if (one.Visible || !session.HasTray) throw new InvalidOperationException("Minimize did not hide window");
+            one.AcceptLaunch(null);
+            if (!one.Visible || one.WindowState != FormWindowState.Maximized)
+                throw new InvalidOperationException("Restoring lost maximized state");
+            one.maximize.PerformClick();
+            other.closeWindow.PerformClick();
+            if (other.Visible || !one.Visible || session.Windows.Count != 2)
+                throw new InvalidOperationException("Caption close did not preserve just the hidden window");
+            one.minimize.PerformClick();
             session.ExitAll();
+            if (session.Windows.Count != 0) throw new InvalidOperationException("Tray blocked exit");
         }
         using (var next = new ExplorerSession(stateFile, true))
         {
             next.Start([], false);
+            if (!next.HasTray || next.Windows.Count != 2 || next.Windows.Any(w => w.Visible))
+                throw new InvalidOperationException("Startup exposed a hidden window");
+            if (!next.Receive(null)) throw new InvalidOperationException("Hidden launch was rejected");
+            await WaitUntil(() => next.Windows.Count(w => w.Visible) == 1, "Launch did not restore one window");
+            var shown = next.Windows.Single(w => w.Visible);
+            shown.SavePreferences(shown.Options with { StartInTray = false, CloseToTray = false, MinimizeToTray = false },
+                shown.ViewChoices);
+            if (next.HasTray || next.Windows.Any(w => !w.Visible))
+                throw new InvalidOperationException("Disabling the tray stranded a window");
             if (next.Windows.Any(w => w.guide != null))
                 throw new InvalidOperationException("Restoring a workspace repeated the guide");
             if (next.Windows.Count != 2 || !next.Windows.Any(w => w.showDetails && w.ribbon.Collapsed) ||
@@ -482,7 +506,8 @@ internal sealed partial class ExplorerWindow
                 "Saved search tab did not restore");
             secondary.CloseTab();
             await ExpectPath(secondary.Active!, sub);
-            primary.Close();
+            primary.closeWindow.PerformClick();
+            if (next.Windows.Count != 1) throw new InvalidOperationException("Caption did not close normally");
             var original = secondary.Active!;
             if (!next.Receive(root, inPlace: true)) throw new InvalidOperationException("Folder handoff was unavailable");
             await ExpectPath(original, root);

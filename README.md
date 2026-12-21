@@ -10,11 +10,11 @@
 
 适用于 **Windows 10 及以上的 x64 系统**。轻量版使用系统的 [.NET 10 桌面运行时](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)，便携程序约 1 MB。
 
-| 0.9.4 下载 | 怎么用 |
+| 0.9.5 下载 | 怎么用 |
 | --- | --- |
-| [安装版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.4/YL-Explorer-0.9.4-win-x64-lite-setup.exe) | 安装到当前账户。完成时可直接启动，以后从开始菜单打开 |
-| [便携版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.4/YL-Explorer-0.9.4-win-x64-lite.exe) | 单文件，下载后双击运行。和安装版共用当前账户的书签和设置 |
-| [SHA256SUMS.txt](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.4/SHA256SUMS.txt) | 两个程序均未签名。请确认下载来源，可用 PowerShell 的 `Get-FileHash` 核对文件 |
+| [安装版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.5/YL-Explorer-0.9.5-win-x64-lite-setup.exe) | 安装到当前账户。完成时可直接启动，以后从开始菜单打开 |
+| [便携版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.5/YL-Explorer-0.9.5-win-x64-lite.exe) | 单文件，下载后双击运行。和安装版共用当前账户的书签和设置 |
+| [SHA256SUMS.txt](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.5/SHA256SUMS.txt) | 两个程序均未签名。请确认下载来源，可用 PowerShell 的 `Get-FileHash` 核对文件 |
 
 如果提示缺少运行时，点「前往微软下载」，选择 **.NET 桌面运行时 → Windows x64**。安装后回到提示窗口点「重新检测」。
 
@@ -62,6 +62,7 @@
 - **精简导航树**　在「导航 → 侧栏显示项目」中隐藏不常用的入口。取消勾选「桌面上的文件夹」只会隐藏导航树底部的目录，桌面文件和快速访问中的固定项都会保留。按 `Alt+N` 可收起整个导航窗格，竖向标签仍然可用。
 - **哪些设置会同步**　每个窗口分别记住标签栏、书签栏、功能区和右侧窗格的布局。主题、书签内容和侧栏显示项目由所有窗口共用。原生文件列表的深色显示需要 Windows 10 1903 或更高版本，高对比度模式和第三方预览插件可能使用自己的配色。
 - **调整操作习惯**　在「快捷键」中可更改、逐项停用或关闭全部应用快捷键。首次使用的引导可以跳过，点设置页右上角的「新手引导」可重新查看。
+- **收起到托盘**　在「常规 → 系统托盘」中分别设置最小化、点击 × 或启动时是否隐藏窗口。单击托盘图标恢复最近使用的窗口，右键可切换窗口或退出程序。
 
 ## 系统集成与数据
 

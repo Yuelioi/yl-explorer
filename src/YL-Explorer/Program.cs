@@ -98,7 +98,7 @@ internal static class Program
         if (!smoke)
         {
             using var session = new ExplorerSession(workspace);
-            try { session.Start(locations, shell); }
+            try { session.Start(locations, shell, allowTrayStart: !profile && !quickerStart); }
             catch (IOException e)
             {
                 if (!quickerStart) MessageBox.Show(e.Message, "无法启动 YL-Explorer", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -136,7 +136,7 @@ internal static class Program
                 image.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
             }
             await LaunchPipe.Test(window);
-            File.WriteAllText(report, "PASS: integrated frame and restore, native navigation, breadcrumb drive menu, compact panes, split view and restore, themes, pin, reorder/reopen, multi-window transfer and restore, grouped bookmarks, folder search, locate, selection, views, shell copy/move, ZIP, text/image previews, backup recovery, isolated routing, folder and selection extensions and same-user IPC. Settings: per-window and shared options, tab policy, shortcuts, version checks, shell integration and tool state.");
+            File.WriteAllText(report, "PASS: integrated frame and restore, native navigation, breadcrumb drive menu, compact panes, split view and restore, themes, pin, reorder/reopen, multi-window transfer and restore, tray, grouped bookmarks, folder search, locate, selection, views, shell copy/move, ZIP, text/image previews, backup recovery, isolated routing, folder and selection extensions and same-user IPC. Settings: per-window and shared options, tab policy, shortcuts, version checks, shell integration and tool state.");
         }
         catch (Exception e)
         {

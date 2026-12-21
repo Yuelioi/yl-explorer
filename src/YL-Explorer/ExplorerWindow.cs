@@ -431,8 +431,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
     {
         if (closing) return;
         if (path != null) AddExternal(path, expandVariables: false, inPlace);
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-        Activate();
+        RestoreWindow();
     }
 
     private void AddExternal(string path, bool expandVariables, bool inPlace = false)

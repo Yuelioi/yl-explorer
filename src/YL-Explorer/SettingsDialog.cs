@@ -224,7 +224,7 @@ internal sealed partial class SettingsDialog : Form
             SettingsPage.Extensions => "外部工具的更改立即生效。",
             SettingsPage.Tabs => "标签栏位置仅影响当前窗口，其他设置在所有窗口生效。",
             SettingsPage.Bookmarks => "书签栏的显示和位置仅影响当前窗口，所有窗口共用一份书签。",
-            SettingsPage.General => "主题在所有窗口生效，功能区和右侧窗格仅影响当前窗口。",
+            SettingsPage.General => "主题和托盘设置对所有窗口生效，功能区和右侧窗格仅影响当前窗口。",
             SettingsPage.Navigation => "侧栏项目在所有窗口生效。显示导航窗格仅影响当前窗口。",
             SettingsPage.Shortcuts => "关闭快捷键后，点主窗口左上角的应用图标可进入设置。",
             _ => ""

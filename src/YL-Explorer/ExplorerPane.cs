@@ -146,6 +146,7 @@ internal sealed partial class ExplorerPane(bool persistView = true) : Panel
 
     private void Arrived(nint id)
     {
+        zoomRemainder = 0;
         // Keep only the scope and query. The native travel log owns the actual search PIDL.
         if (travelStep != 0) position += travelStep;
         else

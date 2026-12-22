@@ -2,6 +2,34 @@ namespace YLExplorer;
 
 internal sealed partial class ExplorerWindow
 {
+    private void TestWheelZoom(ExplorerPane first, ExplorerPane other)
+    {
+        void Wheel(ExplorerPane target, int delta)
+        {
+            var pt = target.PointToScreen(new Point(target.Width / 2, target.Height / 2));
+            // Keep the message addressed to the active pane, including when hovering over its peer.
+            var msg = Message.Create(other.Handle, 0x20A, (delta << 16) | 8, (pt.Y << 16) | (pt.X & 0xffff));
+            if (!PreFilterMessage(ref msg)) throw new InvalidOperationException("Unhandled Ctrl+wheel");
+        }
+
+        first.ChangeView(1, 96);
+        other.ChangeView(4);
+        int half = SystemInformation.MouseWheelScrollDelta / 2;
+        Wheel(first, half);
+        Wheel(other, half);
+        if (first.ViewOptions().Size != 96 || other.ViewOptions().Mode != 4)
+            throw new InvalidOperationException("Split panes shared partial wheel input");
+        Wheel(first, half);
+        if (first.ViewOptions().Size <= 96 || other.ViewOptions().Mode != 4 || Active != other)
+            throw new InvalidOperationException("Zoom changed the wrong pane or moved focus");
+        Wheel(first, -2 * half);
+        Wheel(other, half);
+        if (first.ViewOptions().Size != 96 || other.ViewOptions().Mode == 4)
+            throw new InvalidOperationException("Cannot reverse zoom or leave details view");
+        first.ChangeView(4);
+        other.ChangeView(4);
+    }
+
     private static async Task TestSplit(string scratch)
     {
         string a = Directory.CreateDirectory(Path.Combine(scratch, "左栏")).FullName;
@@ -22,6 +50,7 @@ internal sealed partial class ExplorerWindow
             if (!w.Dual || w.peer?.Pane != first || !first.Visible || !other.Visible ||
                 first.Parent == other.Parent || w.primaryBar.Address.Text != a || w.address.Text != b)
                 throw new InvalidOperationException("Split view did not keep both native folders visible");
+            w.TestWheelZoom(first, other);
             w.address.Text = child;
             w.NavigateAddress();
             await ExpectPath(other, child);

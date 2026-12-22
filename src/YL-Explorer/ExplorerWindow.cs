@@ -906,6 +906,9 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         }
         if (m.Msg == 0x20A)
         {
+            const int control = 0x08, shift = 0x04;
+            if ((m.WParam & (control | shift)) == control &&
+                ZoomFileView(new Point(unchecked((int)m.LParam)), (short)(m.WParam >> 16))) return true;
             if (ScrollSidebar(m)) return true;
             if (navigation.TryScrollHorizontally(m)) return true;
             return strip.HandleWheel((short)((long)m.WParam >> 16), Cursor.Position);

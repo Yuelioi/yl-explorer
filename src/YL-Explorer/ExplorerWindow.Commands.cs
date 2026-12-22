@@ -6,6 +6,24 @@ namespace YLExplorer;
 
 internal sealed partial class ExplorerWindow
 {
+    private bool ZoomFileView(Point screen, int delta)
+    {
+        // WM_MOUSEWHEEL may be addressed to the focused pane while the pointer is over its peer.
+        ExplorerPane? UnderPointer(ExplorerPane? p) => p is { Visible: true, IsHandleCreated: true } &&
+            p.ClientRectangle.Contains(p.PointToClient(screen)) ? p : null;
+        var pane = UnderPointer(Active) ?? UnderPointer(peer?.Pane);
+        if (closing || pane == null || pane.Navigating) return false;
+        try
+        {
+            if (pane.ZoomView(delta) && pane == Active) UpdateCommands();
+        }
+        catch (Exception e) when (e is ExternalException or InvalidOperationException)
+        {
+            status.Text = "此文件夹不支持调整视图大小。";
+        }
+        return true;
+    }
+
     private void UpdateCommands()
     {
         if (closing || IsDisposed || !IsHandleCreated) return;

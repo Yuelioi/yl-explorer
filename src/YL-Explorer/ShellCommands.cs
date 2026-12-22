@@ -134,6 +134,42 @@ internal sealed partial class ExplorerPane
     internal void ChangeView(int mode, int size = -1) =>
         WithView(view => Check(view.SetViewModeAndIconSize(mode, size)));
 
+    // Content, tiles, details, list, small icons, then progressively larger icons.
+    private static readonly (int Mode, int Size)[] ZoomLevels =
+    [
+        (8, -1), (6, -1), (4, -1), (3, -1), (2, 16),
+        (1, 48), (1, 64), (1, 80), (1, 96), (1, 112), (1, 128),
+        (1, 160), (1, 192), (1, 224), (1, 256)
+    ];
+    private int zoomRemainder;
+
+    internal bool ZoomView(int delta)
+    {
+        zoomRemainder += delta;
+        int steps = zoomRemainder / SystemInformation.MouseWheelScrollDelta;
+        if (steps == 0) return false;
+        zoomRemainder %= SystemInformation.MouseWheelScrollDelta;
+
+        bool changed = false;
+        WithView(view =>
+        {
+            Check(view.GetViewModeAndIconSize(out int mode, out int size));
+            // Start at the actual Shell size, including sizes between our presets.
+            int index = mode switch
+            {
+                1 or 5 when steps > 0 => Array.FindLastIndex(ZoomLevels, x => x.Size <= size),
+                1 or 5 => Array.FindIndex(ZoomLevels, x => x.Size >= size),
+                _ => Array.FindIndex(ZoomLevels, x => x.Mode == mode)
+            };
+            if (index < 0) return;
+            var next = ZoomLevels[Math.Clamp(index + steps, 0, ZoomLevels.Length - 1)];
+            if (next.Mode == mode && (mode != 1 || next.Size == size)) return;
+            Check(view.SetViewModeAndIconSize(next.Mode, next.Size));
+            changed = true;
+        });
+        return changed;
+    }
+
     internal (int Mode, int Size, bool Checks) ViewOptions()
     {
         var view = View<IFolderView2>();

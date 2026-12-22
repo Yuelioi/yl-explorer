@@ -29,7 +29,8 @@ internal static partial class BookmarkBackup
         {
             var title = new XElement("title", item.Name);
             return item.Children != null
-                ? new XElement("folder", title, item.Children.Select(Element))
+                ? new XElement("folder", item.Picture == null ? null : new XAttribute("data-yl-icon", Convert.ToBase64String(item.Picture)),
+                    title, item.Children.Select(Element))
                 : new XElement("bookmark", new XAttribute("href", Link(item.Path!)), title);
         }
         var root = new XElement("xbel", new XAttribute("version", "1.0"), items.Select(Element));
@@ -51,7 +52,8 @@ internal static partial class BookmarkBackup
                 var name = WebUtility.HtmlEncode(child.Name);
                 if (child.Children != null)
                 {
-                    writer.WriteLine($"{indent}    <DT><H3>{name}</H3>");
+                    string icon = child.Picture == null ? "" : $" data-yl-icon=\"{Convert.ToBase64String(child.Picture)}\"";
+                    writer.WriteLine($"{indent}    <DT><H3{icon}>{name}</H3>");
                     WriteList(child.Children, indent + "    ");
                 }
                 else
@@ -88,12 +90,19 @@ internal static partial class BookmarkBackup
             items.Add(new Entry(title, path, null));
         }
 
-        private void AddFolder(List<Entry> items, string? title, List<Entry> children, int before)
+        private void AddFolder(List<Entry> items, string? title, List<Entry> children, int before, string? icon)
         {
             // Keep genuine empty folders, but don't create empty copies of web-only groups.
             if (children.Count == 0 && Unsupported != before) return;
             if (string.IsNullOrWhiteSpace(title)) throw new InvalidDataException("分组缺少名称，请检查书签文件。");
-            items.Add(new Entry(title, null, children.ToArray()));
+            byte[]? pixels = null;
+            if (icon != null)
+            {
+                pixels = new byte[GroupPicture.Bytes];
+                if (!Convert.TryFromBase64String(icon, pixels, out int size) || size != pixels.Length)
+                    throw new InvalidDataException("分组图标无效，请检查备份文件。");
+            }
+            items.Add(new Entry(title, null, children.ToArray(), pixels));
         }
 
         private static void CheckDepth(int depth)
@@ -130,8 +139,9 @@ internal static partial class BookmarkBackup
                             break;
                         case "folder":
                             int before = Unsupported;
+                            string? icon = reader.GetAttribute("data-yl-icon");
                             var children = ReadChildren(depth + 1, out var label);
-                            AddFolder(entries, label, children, before);
+                            AddFolder(entries, label, children, before, icon);
                             break;
                         case "bookmark":
                             var bookmark = (XElement)XNode.ReadFrom(reader);
@@ -165,10 +175,10 @@ internal static partial class BookmarkBackup
         private static readonly Regex Attributes = new(
             """(?<name>[^\s="'<>]+)\s*=\s*(?:"(?<value>[^"]*)"|'(?<value>[^']*)'|(?<value>[^\s"'<>]+))""", Options);
 
-        private static string? Href(string attributes)
+        private static string? Attribute(string attributes, string name)
         {
             foreach (Match attr in Attributes.Matches(attributes))
-                if (attr.Groups["name"].Value.Equals("href", StringComparison.OrdinalIgnoreCase))
+                if (attr.Groups["name"].Value.Equals(name, StringComparison.OrdinalIgnoreCase))
                     return WebUtility.HtmlDecode(attr.Groups["value"].Value);
             return null;
         }
@@ -184,7 +194,7 @@ internal static partial class BookmarkBackup
             {
                 CheckDepth(depth);
                 var entries = new List<Entry>();
-                string? folder = null;
+                string? folder = null, icon = null;
                 while (match.Success)
                 {
                     var token = match;
@@ -196,7 +206,7 @@ internal static partial class BookmarkBackup
                     {
                         int before = Unsupported;
                         var children = ReadList(depth + 1);
-                        AddFolder(entries, folder, children, before);
+                        AddFolder(entries, folder, children, before, icon);
                         folder = null;
                         continue;
                     }
@@ -206,8 +216,12 @@ internal static partial class BookmarkBackup
                         !match.Groups["tag"].Value.Equals("/" + tag, StringComparison.OrdinalIgnoreCase)) throw Invalid();
                     string name = WebUtility.HtmlDecode(html[(token.Index + token.Length)..match.Index]);
                     match = match.NextMatch();
-                    if (tag == "H3") folder = name;
-                    else AddLink(entries, Href(token.Groups["attrs"].Value), name);
+                    if (tag == "H3")
+                    {
+                        folder = name;
+                        icon = Attribute(token.Groups["attrs"].Value, "data-yl-icon");
+                    }
+                    else AddLink(entries, Attribute(token.Groups["attrs"].Value, "href"), name);
                 }
                 throw Invalid();
             }

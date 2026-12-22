@@ -30,8 +30,8 @@ try {
     foreach ($class in 'Directory','Drive') {
         $shell = $root.CreateSubKey("$class\shell")
         try {
-            $shell.SetValue('', 'YL-Explorer.OpenFolder', [Microsoft.Win32.RegistryValueKind]::String)
-            $key = $shell.CreateSubKey('YL-Explorer.OpenFolder\command')
+            $shell.SetValue('', 'open', [Microsoft.Win32.RegistryValueKind]::String)
+            $key = $shell.CreateSubKey('open\command')
             try { $key.SetValue('', $command, [Microsoft.Win32.RegistryValueKind]::String) }
             finally { $key.Dispose() }
         } finally { $shell.Dispose() }

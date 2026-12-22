@@ -1063,6 +1063,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         if (!restored.IsDisposed) throw new InvalidOperationException("Closing a maximized window did not release it");
 
         TestWindowFrame();
+        await TestCustomIcon(scratch);
         await TestAddressNavigation(scratch);
         await TestPreview(scratch);
         await TestFileWorkflows(scratch);

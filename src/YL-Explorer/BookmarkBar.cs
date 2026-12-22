@@ -112,12 +112,13 @@ internal sealed partial class BookmarkBar : ToolStrip
                 });
             foreach (var entry in Root.Children)
             {
-                var button = new ToolStripButton(ShortLabel(entry.Name), entry.IsGroup ? groupIcon : folder)
+                var button = new ToolStripButton(ShortLabel(entry.Name))
                 {
                     AccessibleRole = entry.IsGroup ? AccessibleRole.ButtonDropDown : AccessibleRole.PushButton,
                     Tag = entry, AccessibleName = entry.IsGroup ? "分组 " + entry.Name : entry.Name,
                     ToolTipText = Tooltip(entry), Margin = new Padding(1, 2, 1, 2), Padding = new Padding(3, 0, 3, 0)
                 };
+                BindIcon(button, entry);
                 button.Click += (_, _) =>
                 {
                     if (dragging != null) return;
@@ -147,6 +148,7 @@ internal sealed partial class BookmarkBar : ToolStrip
         }
         finally { ResumeLayout(); }
         Refreshed?.Invoke();
+        TrimIcons();
     }
 
     private static string ShortLabel(string name)
@@ -203,10 +205,11 @@ internal sealed partial class BookmarkBar : ToolStrip
 
     private ToolStripMenuItem BookmarkItem(Favorite entry, ContextMenuStrip menu)
     {
-        var item = new ToolStripMenuItem(ShortLabel(entry.Name), entry.IsGroup ? groupIcon : folder)
+        var item = new ToolStripMenuItem(ShortLabel(entry.Name))
         {
             AccessibleName = entry.Name, ToolTipText = Tooltip(entry)
         };
+        BindIcon(item, entry);
         if (entry.IsGroup) AddGroup(item.DropDownItems, entry, menu);
         bool left = true;
         item.MouseDown += (_, e) => left = e.Button == MouseButtons.Left;
@@ -264,7 +267,7 @@ internal sealed partial class BookmarkBar : ToolStrip
             {
                 Add("在标签页中全部打开", () => Open(entry), entry.Locations().Length != 0);
                 Add("新建子分组…", () => CreateGroup(entry));
-                Add("重命名分组…", () => Edit(entry));
+                Add("编辑分组和图标…", () => Edit(entry));
             }
             else
             {
@@ -304,7 +307,7 @@ internal sealed partial class BookmarkBar : ToolStrip
     {
         using var dialog = new BookmarkEditor(Tree, parent, null);
         if (dialog.ShowDialog(owner ?? FindForm()) != DialogResult.OK) return null;
-        var group = new Favorite("", dialog.LabelText, []);
+        var group = new Favorite("", dialog.LabelText, []) { Picture = dialog.Picture };
         parent.Children!.Add(group);
         Commit();
         return group;
@@ -320,6 +323,7 @@ internal sealed partial class BookmarkBar : ToolStrip
             entry.Path = dialog.Folder;
             Tree.Move(entry, dialog.Destination);
         }
+        else entry.Picture = dialog.Picture;
         entry.Name = dialog.LabelText;
         Commit();
     }
@@ -493,7 +497,15 @@ internal sealed partial class BookmarkBar : ToolStrip
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { popup?.Dispose(); folder.Dispose(); groupIcon.Dispose(); }
+        if (disposing)
+        {
+            popup?.Dispose();
+            folders.Dispose();
+            foreach (var image in pictures.Values) image.Dispose();
+            pictures.Clear();
+            folder.Dispose();
+            groupIcon.Dispose();
+        }
         base.Dispose(disposing);
     }
 
@@ -513,6 +525,7 @@ internal sealed partial class BookmarkBar : ToolStrip
             Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "分组"
         };
         public string LabelText => label.Text.Trim();
+        internal byte[]? Picture { get; private set; }
         public Favorite Destination => ((DestinationItem)groupName.SelectedItem!).Node;
         private sealed record DestinationItem(Favorite Node, string Label)
         {
@@ -522,7 +535,7 @@ internal sealed partial class BookmarkBar : ToolStrip
         public BookmarkEditor(BookmarkTree tree, Favorite parent, Favorite? entry)
         {
             bool group = entry == null || entry.IsGroup;
-            Text = entry == null ? "新建分组" : group ? "重命名分组" : "编辑书签";
+            Text = entry == null ? "新建分组" : group ? "编辑分组" : "编辑书签";
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MinimizeBox = MaximizeBox = ShowInTaskbar = false;
@@ -530,10 +543,10 @@ internal sealed partial class BookmarkBar : ToolStrip
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = new Font("Microsoft YaHei UI", 9f);
-            ClientSize = new Size(group ? 400 : 520, group ? 110 : 218);
+            ClientSize = new Size(group ? 432 : 520, group ? 202 : 218);
             var fields = new TableLayoutPanel
             {
-                Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 2, RowCount = group ? 2 : 5
+                Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 2, RowCount = group ? 4 : 5
             };
             fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 54));
             fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -544,7 +557,8 @@ internal sealed partial class BookmarkBar : ToolStrip
             fields.Controls.Add(new Label { Text = "名称", AutoSize = true, Margin = new Padding(3, 6, 0, 0) }, 0, 0);
             fields.Controls.Add(label, 1, 0);
 
-            if (!group)
+            if (group) AddPicturePicker(fields, entry?.Picture);
+            else
             {
                 fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
                 fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
@@ -567,7 +581,7 @@ internal sealed partial class BookmarkBar : ToolStrip
             var cancel = new Button { Text = "取消", AutoSize = true, DialogResult = DialogResult.Cancel };
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
             buttons.Controls.AddRange([cancel, save]);
-            fields.Controls.Add(buttons, 0, group ? 1 : 4);
+            fields.Controls.Add(buttons, 0, group ? 3 : 4);
             fields.SetColumnSpan(buttons, 2);
             Controls.Add(fields);
             AcceptButton = save;
@@ -592,6 +606,62 @@ internal sealed partial class BookmarkBar : ToolStrip
             };
             Shown += (_, _) => { label.Focus(); label.SelectAll(); };
             ResumeLayout(true);
+        }
+
+        private void AddPicturePicker(TableLayoutPanel fields, byte[]? initial)
+        {
+            fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            fields.Controls.Add(new Label { Text = "图标", AutoSize = true, Margin = new Padding(3, 11, 0, 0) }, 0, 1);
+            var presets = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
+            fields.Controls.Add(presets, 1, 1);
+            var tools = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
+            fields.Controls.Add(tools, 1, 2);
+            var preview = new PictureBox { Size = new(32, 32), SizeMode = PictureBoxSizeMode.Zoom, Margin = new(4, 3, 10, 0) };
+            var choose = new Button { Text = "选择图片…", Size = new(104, 32) };
+            var reset = new Button { Text = "恢复默认", Size = new(94, 32) };
+            tools.Controls.AddRange([preview, choose, reset]);
+            var hints = new ToolTip();
+            hints.SetToolTip(choose, "选择 ICO 或 PNG 文件，最多 4 MB");
+            void SelectPicture(byte[]? pixels)
+            {
+                using var old = preview.Image;
+                preview.Image = pixels == null ? GroupImage(GroupPicture.Side) : GroupPicture.Decode(pixels);
+                Picture = pixels;
+                reset.Enabled = pixels != null;
+            }
+            SelectPicture(initial);
+            reset.Click += (_, _) => SelectPicture(null);
+            choose.Click += (_, _) =>
+            {
+                using var dialog = new OpenFileDialog { Title = "选择分组图标", Filter = "图标或图片 (*.ico, *.png)|*.ico;*.png", RestoreDirectory = true };
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { SelectPicture(GroupPicture.FromFile(dialog.FileName)); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or
+                    ArgumentException or OutOfMemoryException or System.Runtime.InteropServices.ExternalException)
+                {
+                    MessageBox.Show(this, e is InvalidDataException ? e.Message : "无法读取图标，请选择有效的 ICO 或 PNG 文件。",
+                        "未更改分组图标", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            };
+            (StockIconId Id, string Name)[] choices =
+            [
+                (StockIconId.Folder, "文件夹"), (StockIconId.ImageFiles, "图片"), (StockIconId.VideoFiles, "视频"),
+                (StockIconId.AudioFiles, "音乐"), (StockIconId.DesktopPC, "电脑"), (StockIconId.World, "网络"),
+                (StockIconId.Lock, "私密"), (StockIconId.ZipFile, "归档")
+            ];
+            foreach (var (id, name) in choices)
+            {
+                using var icon = SystemIcons.GetStockIcon(id, GroupPicture.Side);
+                var original = icon.ToBitmap();
+                var button = new Button { Size = new(38, 38), Margin = new(2, 3, 2, 3), AccessibleName = name,
+                    Image = new Bitmap(original, 22, 22) };
+                button.Click += (_, _) => SelectPicture(GroupPicture.Encode(original));
+                button.Disposed += (_, _) => { original.Dispose(); button.Image?.Dispose(); };
+                hints.SetToolTip(button, name);
+                presets.Controls.Add(button);
+            }
+            Disposed += (_, _) => { hints.Dispose(); preview.Image?.Dispose(); };
         }
     }
 }

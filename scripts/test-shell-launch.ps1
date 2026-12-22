@@ -63,8 +63,8 @@ $ErrorActionPreference='Stop'
     $hostPath = (Get-Process -Id $PID).Path
     $shell = $root.CreateSubKey('shell')
     try {
-        $shell.SetValue('', 'YL-Explorer.OpenFolder')
-        $cmd = $shell.CreateSubKey('YL-Explorer.OpenFolder\command')
+        $shell.SetValue('', 'open')
+        $cmd = $shell.CreateSubKey('open\command')
         try { $cmd.SetValue('', ('"' + $hostPath + '" -NoLogo -NoProfile -NonInteractive -File "' + $script + '" "' + $receipt + '" "%1\."')) }
         finally { $cmd.Dispose() }
     } finally { $shell.Dispose() }

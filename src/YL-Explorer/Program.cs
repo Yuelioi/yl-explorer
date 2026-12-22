@@ -120,6 +120,18 @@ internal static class Program
             }
             using var quicker = new QuickerBridge(session);
             pipe!.Listen(session.Receive);
+#if !QUICKER_TEST
+            _ = Task.Run(() =>
+            {
+                try { new FolderRouting().UpgradeMenu(); }
+                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or
+                    System.Security.SecurityException or System.Text.Json.JsonException or ArgumentException)
+                {
+                    // Leave the undo record intact. Settings can still inspect and repair it.
+                    System.Diagnostics.Trace.TraceWarning("Folder routing upgrade: {0}", e.GetType().Name);
+                }
+            });
+#endif
             Application.Run(session);
             return Environment.ExitCode;
         }

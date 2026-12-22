@@ -46,6 +46,11 @@ internal sealed partial class ExplorerWindow
 
     private void RefreshFolder()
     {
+        if (Active?.FolderPath is { } path)
+        {
+            strip.RefreshIcon(path);
+            bookmarks.RefreshIcon(path);
+        }
         try { Active?.Reload(); }
         catch (System.Runtime.InteropServices.COMException) { status.Text = "刷新失败，请检查文件夹是否仍可访问。"; }
     }

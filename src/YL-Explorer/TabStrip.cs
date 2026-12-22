@@ -15,6 +15,7 @@ internal sealed partial class TabStrip : Panel
     private readonly Font symbols = FluentIcons.Create(12);
     private readonly Font closeSymbol = FluentIcons.Create(9);
     private readonly Dictionary<StockIconId, Bitmap> icons = [];
+    private readonly FolderIcons folders = new();
     private readonly Button logo, add, more;
     internal Control NewTabButton => add;
     internal Control ToolsButton => logo;
@@ -58,6 +59,16 @@ internal sealed partial class TabStrip : Panel
 
     internal TabStrip()
     {
+        folders.Changed += path =>
+        {
+            foreach (var chip in chips)
+            {
+                if (chip.Index >= entries.Count) continue;
+                var item = entries[chip.Index];
+                if (!item.Search && string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase))
+                    chip.Name.Image = ImageFor(item);
+            }
+        };
         BackColor = Bar;
         DoubleBuffered = true;
         ResizeRedraw = true;
@@ -113,7 +124,11 @@ internal sealed partial class TabStrip : Panel
         Arrange();
     }
 
-    // Stock icons don't touch the filesystem or reconnect sleeping network drives.
+    internal void RefreshIcon(string path) => folders.Refresh(path);
+
+    private Bitmap ImageFor(TabChip item) =>
+        (!item.Search ? folders.Get(item.Path) : null) ?? IconFor(item.Icon);
+
     private Bitmap IconFor(StockIconId id)
     {
         if (!icons.TryGetValue(id, out var image))
@@ -136,6 +151,7 @@ internal sealed partial class TabStrip : Panel
         entries.AddRange(items.Select(x => new TabChip(x.Name, x.Path, x.Pinned, x.Search)));
         active = selected;
         Arrange();
+        folders.Retain(entries.Where(item => !item.Search).Select(item => item.Path));
     }
 
     protected override void OnResize(EventArgs eventargs)
@@ -227,7 +243,8 @@ internal sealed partial class TabStrip : Panel
                 chip.Name.BackColor = bg;
                 chip.Name.ForeColor = Dark ? Color.White : i == active ? Ink : Color.FromArgb(65, 74, 86);
                 chip.Name.FlatAppearance.MouseOverBackColor = i == active ? bg : Dark ? Color.FromArgb(49, 61, 79) : Hover;
-                chip.Name.Image = item.Pinned ? null : IconFor(item.Icon);
+                ((TabLabel)chip.Name).Pinned = item.Pinned;
+                chip.Name.Image = ImageFor(item);
                 chip.Name.Text = iconsOnly ? "" : item.Name;
                 chip.Name.AccessibleName = (item.Pinned ? "固定标签 " : "标签 ") + item.Name;
                 chip.Name.AccessibleDescription = Path.IsPathFullyQualified(item.Path) ? item.Path : null;
@@ -263,17 +280,11 @@ internal sealed partial class TabStrip : Panel
         button.Dispose();
     }
 
-    private class StripButton : Button
-    {
-        // The native file view can take focus while WinForms still considers the
-        // last clicked button the form default. Keep only real keyboard focus cues.
-        public override void NotifyDefault(bool value) { }
-    }
-
     // WinForms' automatic ellipsis can wrap an image and its caption onto different
     // lines. Keep the icon anchored and give the text exactly the remaining space.
-    private sealed class TabLabel : StripButton
+    private sealed class TabLabel : TitleBarButton
     {
+        internal bool Pinned;
         private readonly Font pin;
         internal TabLabel(Font pin)
         {
@@ -290,10 +301,19 @@ internal sealed partial class TabStrip : Panel
             int side = LogicalToDeviceUnits(16);
             int x = Text.Length == 0 ? (Width - side) / 2 : LogicalToDeviceUnits(3);
             if (Image != null) e.Graphics.DrawImage(Image, x, (Height - side) / 2, side, side);
-            else TextRenderer.DrawText(e.Graphics, FluentIcons.Pin16, pin, new Rectangle(x, 0, side, Height),
-                ForeColor, TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            if (Pinned)
+            {
+                if (Text.Length == 0)
+                {
+                    int dot = LogicalToDeviceUnits(5);
+                    using var indicator = new SolidBrush(AppTheme.Primary);
+                    e.Graphics.FillEllipse(indicator, Width - dot, (Height - dot) / 2, dot, dot);
+                }
+                else TextRenderer.DrawText(e.Graphics, FluentIcons.Pin16, pin, new Rectangle(Width - side, 0, side, Height),
+                    ForeColor, TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            }
             x += side + LogicalToDeviceUnits(4);
-            TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(x, 0, Math.Max(1, Width - x), Height),
+            TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(x, 0, Math.Max(1, Width - x - (Pinned ? side : 0)), Height),
                 ForeColor, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding |
                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, ClientRectangle);
@@ -302,7 +322,7 @@ internal sealed partial class TabStrip : Panel
 
     private Button Make(string text, string help, Action click, Button? control = null, Control? parent = null)
     {
-        var button = control ?? new StripButton();
+        var button = control ?? new TitleBarButton();
         button.FlatStyle = FlatStyle.Flat;
         button.ForeColor = Ink;
         button.BackColor = Bar;
@@ -464,7 +484,7 @@ internal sealed partial class TabStrip : Panel
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { hoverTimer.Dispose(); tips.Dispose(); ClearIcons(); logo.Image?.Dispose(); symbols.Dispose(); closeSymbol.Dispose(); if (Rail.Parent == null) Rail.Dispose(); }
+        if (disposing) { hoverTimer.Dispose(); tips.Dispose(); folders.Dispose(); ClearIcons(); logo.Image?.Dispose(); symbols.Dispose(); closeSymbol.Dispose(); if (Rail.Parent == null) Rail.Dispose(); }
         base.Dispose(disposing);
     }
 }

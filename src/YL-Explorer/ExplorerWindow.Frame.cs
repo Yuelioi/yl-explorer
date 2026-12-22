@@ -2,9 +2,16 @@ using System.Runtime.InteropServices;
 
 namespace YLExplorer;
 
+// The native file view can take focus while WinForms still considers the last
+// title bar button the form default. Keep only real keyboard focus cues.
+internal class TitleBarButton : Button
+{
+    public override void NotifyDefault(bool value) { }
+}
+
 internal sealed partial class ExplorerWindow
 {
-    private readonly Button minimize = new(), maximize = new(), closeWindow = new();
+    private readonly TitleBarButton minimize = new(), maximize = new(), closeWindow = new();
     private readonly Font captionFont = new("Segoe MDL2 Assets", 8f);
     private bool restoringFrame;
     private FormWindowState lastVisibleState;

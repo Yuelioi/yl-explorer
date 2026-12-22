@@ -4,8 +4,9 @@ param([ValidateSet('Status','Enable','Disable','Test')][string]$Action = 'Status
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $exe = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\src\YL-Explorer\bin\Release\net10.0-windows\YL-Explorer.exe'))
-# Use a unique static verb instead of overwriting Explorer's own "open" verb.
-$verb = 'YL-Explorer.OpenFolder'
+# Directory and Drive inherit Folder's localized Open caption.
+$verb = 'open'
+$oldVerb = 'YL-Explorer.OpenFolder'
 $label = 'Open in YL-Explorer'
 # Appending \. avoids a trailing backslash escaping a closing quote (e.g. E:\).
 $command = '"' + $exe + '" --shell-folder "%1\."'
@@ -75,7 +76,7 @@ function Get-Journal {
     if (!$stored.Present) { return $null }
     if ($stored.Kind -cne 'String') { throw 'Invalid rollback journal type. No changes made.' }
     $data = ConvertFrom-Json -InputObject $stored.Data
-    if ($data.Version -ne 1 -or @($data.Entries).Count -ne $classes.Count -or
+    if ($data.Version -notin 1,2 -or @($data.Entries).Count -ne $classes.Count -or
         ($data.Entries.Class -join ',') -cne ($classes -join ',') -or
         $data.Command -notmatch '^"[^"\r\n]+" --shell-folder "%1\\\."$') {
         throw 'Invalid rollback journal. No changes made.'
@@ -90,14 +91,15 @@ function Get-Journal {
 
 function Get-Status {
     $j = Get-Journal
+    $active = if ($null -ne $j -and $j.Version -eq 1) { $oldVerb } else { $verb }
     foreach ($class in $classes) {
         $shell = "$root\$class\shell"
         $v = Read-Value $shell
-        $handler = Read-Value "$shell\$verb\command"
+        $handler = Read-Value "$shell\$active\command"
         [pscustomobject]@{
             Entry = $class
             UserDefault = if ($v.Present) { $v.Data } else { '(inherits system)' }
-            OwnDefault = Matches $v $verb
+            OwnDefault = Matches $v $active
             OwnHandler = $null -ne $j -and (Matches $handler $j.Command)
             CurrentBuild = Matches $handler $command
             Recoverable = $null -ne $j
@@ -108,12 +110,17 @@ function Get-Status {
 function Disable-Routing {
     $j = Get-Journal
     if ($null -eq $j) { return }
+    if ($j.Version -eq 2 -and $j.Migrating) { throw 'Finish the upgrade in YL-Explorer first.' }
+    $active = if ($j.Version -eq 1) { $oldVerb } else { $verb }
     foreach ($entry in $j.Entries) {
         $classKey = "$root\$($entry.Class)"
         $shell = "$classKey\shell"
-        $custom = "$shell\$verb"
+        $custom = "$shell\$active"
+        $commandValue = Read-Value "$custom\command"
+        $replaced = ($commandValue.Present -and !(Matches $commandValue $j.Command)) -or
+            (Read-Value "$custom\command" 'DelegateExecute').Present -or (Read-Value $custom 'ExplorerCommandHandler').Present
         # Never revert a newer default set by another app or by the user.
-        if (Matches (Read-Value $shell) $verb) {
+        if (($j.Version -eq 1 -or !$replaced) -and (Matches (Read-Value $shell) $active)) {
             if ($entry.Default.Present) {
                 Write-Value $shell '' $entry.Default.Kind $entry.Default.Data
             } else {
@@ -124,7 +131,7 @@ function Disable-Routing {
             Remove-Value "$custom\command"
         }
         Remove-EmptyKey "$custom\command"
-        if (Matches (Read-Value $custom) $label) { Remove-Value $custom }
+        if ($j.Version -eq 1 -and (Matches (Read-Value $custom) $label)) { Remove-Value $custom }
         Remove-EmptyKey $custom
         if (!$entry.ShellExisted) { Remove-EmptyKey $shell }
         if (!$entry.ClassExisted) { Remove-EmptyKey $classKey }
@@ -149,19 +156,19 @@ function Enable-Routing {
         $classKey = "$root\$class"
         $shell = "$classKey\shell"
         $previous = Read-Value $shell
-        if ($previous.Present -and ($previous.Kind -cnotin @('String','ExpandString') -or ($previous.Data -ieq $verb))) {
+        if ($previous.Present -and ($previous.Kind -cnotin @('String','ExpandString') -or ($previous.Data -ieq $oldVerb))) {
             throw "Unsupported or orphaned default for $class. No changes made."
         }
-        if (Key-Exists "$shell\$verb") { throw "Existing $verb on $class. No changes made." }
+        if ((Key-Exists "$shell\$verb") -or (Key-Exists "$shell\$oldVerb") -or
+            (!$testPrefix -and (Test-Path -LiteralPath "HKLM:\$shell\$verb"))) { throw "Existing $verb on $class. No changes made." }
         @{ Class = $class; ClassExisted = Key-Exists $classKey; ShellExisted = Key-Exists $shell; Default = $previous }
     }
     # Persist the undo record BEFORE touching folder associations.
-    $journal = @{ Version = 1; Command = $command; Entries = @($entries) } | ConvertTo-Json -Depth 6 -Compress
+    $journal = @{ Version = 2; Command = $command; Entries = @($entries); Migrating = $false } | ConvertTo-Json -Depth 6 -Compress
     Write-Value $state 'Journal' 'String' $journal
     try {
         foreach ($class in $classes) {
             $shell = "$root\$class\shell"
-            Write-Value "$shell\$verb" '' 'String' $label
             Write-Value "$shell\$verb\command" '' 'String' $command
             Write-Value $shell '' 'String' $verb
         }

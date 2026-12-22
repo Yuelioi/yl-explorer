@@ -38,6 +38,11 @@ internal static class IntegrationTests
             Check(Get(winE) == $"\"{exe}\" --open-home" && Get(winE, "DelegateExecute") == "", "open home verb");
             Check(Get(menu + @"\command") == $"\"{exe}\" --shell-folder \"%1\\.\"" &&
                 Get(menu, "NeverDefault") == "" && Get(run, "YL-Explorer") == $"\"{exe}\"", "verb or startup");
+            settings.Disable(Integration.Menu);
+            Check(Get(menu) == null && settings.Status(Integration.Folders).Enabled &&
+                Get(root + @"\Software\Classes\Directory\shell\open\command") == $"\"{exe}\" --shell-folder \"%1\\.\"",
+                "turning off the context menu changed the default action");
+            settings.Enable(Integration.Menu);
             settings.Disable(Integration.Folders);
             Check(settings.Status(Integration.Menu).Enabled && settings.Status(Integration.WinE).Enabled,
                 "folder association coupled with separate settings");

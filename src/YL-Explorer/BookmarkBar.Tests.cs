@@ -11,13 +11,14 @@ internal sealed partial class BookmarkBar
         string stateFile = Path.Combine(scratch, $"bookmarks-{Guid.NewGuid():N}.json");
         try
         {
+            CheckGroupPicture(scratch);
             string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             AddFolders([scratch, windows, Environment.SystemDirectory, scratch + Path.DirectorySeparatorChar, stateFile], Root, 0);
             if (favorites.Count != 3 || favorites[0].Path != scratch)
                 throw new InvalidOperationException("Bookmark drop accepted duplicates or invalid paths.");
             var project = favorites[0];
             project.Name = "项目 & 资料";
-            var work = new Favorite("", "开发", []);
+            var work = new Favorite("", "开发", []) { Picture = GroupPicture.Encode(groupIcon) };
             favorites.Insert(0, work);
             Width = 920;
             CreateControl();
@@ -105,6 +106,27 @@ internal sealed partial class BookmarkBar
         finally { File.Delete(stateFile); File.Delete(stateFile + ".bak"); }
     }
 
+    private static void CheckGroupPicture(string scratch)
+    {
+        string ico = Path.Combine(scratch, "图标.ico"), png = Path.ChangeExtension(ico, ".png");
+        try
+        {
+            using var icon = SystemIcons.GetStockIcon(StockIconId.Lock, 32);
+            using (var output = File.Create(ico)) icon.Save(output);
+            using var image = icon.ToBitmap();
+            image.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+            foreach (string file in new[] { ico, png })
+            {
+                byte[] pixels = GroupPicture.FromFile(file);
+                File.Delete(file);
+                using var decoded = GroupPicture.Decode(pixels);
+                if (pixels.All(b => b == 0) || decoded.Width != 32 || decoded.Height != 32)
+                    throw new InvalidOperationException("Imported icon lost its pixels");
+            }
+        }
+        finally { File.Delete(ico); File.Delete(png); }
+    }
+
     private void CheckBookmarkBackup(string file, string scratch)
     {
         CheckExchange(file);
@@ -145,6 +167,8 @@ internal sealed partial class BookmarkBar
                 new(@"D:\文档\100%20 + # &", @"引号 "" 和中文"),
                 new(@"\\nas\shared\视频", "共享目录"), new("", "空组", [])]),
             new(ExplorerPane.ThisPc, "此电脑"), new(@"E:\", "磁盘")]);
+        using var picture = GroupImage(32);
+        source.Root.Children![0].Picture = GroupPicture.Encode(picture);
         foreach (var extension in new[] { ".html", ".xml" })
         {
             string path = file + extension;

@@ -8,7 +8,7 @@ internal sealed partial class BookmarkBar
     internal sealed class Sidebar : TreeView
     {
         private readonly BookmarkBar bar;
-        private readonly ImageList icons = new() { ColorDepth = ColorDepth.Depth32Bit };
+        private readonly IconList icons;
         private readonly System.Windows.Forms.Timer scroll = new() { Interval = 100 };
         private TreeNode? pressedNode;
         private bool rebuilding;
@@ -24,6 +24,7 @@ internal sealed partial class BookmarkBar
         internal Sidebar(BookmarkBar bar, bool collapsed)
         {
             this.bar = bar;
+            icons = new IconList(bar, this);
             this.collapsed = collapsed;
             AccessibleName = "侧栏书签";
             BorderStyle = BorderStyle.None;
@@ -104,18 +105,10 @@ internal sealed partial class BookmarkBar
                 Font = bar.Font;
                 StyleList();
                 var size = bar.ImageScalingSize;
-                if (icons.Images.Count == 0 || icons.ImageSize != size)
-                {
-                    ImageList = null;
-                    icons.Images.Clear();
-                    icons.ImageSize = size;
-                    icons.Images.Add(bar.folder);
-                    icons.Images.Add(bar.groupIcon);
-                    using var star = Star(size.Width);
-                    icons.Images.Add(star);
-                    _ = icons.Handle;
-                    ImageList = icons;
-                }
+                icons.Reset(size);
+                using var star = Star(size.Width);
+                icons.Images.Images.Add(star);
+                ImageList = icons.Images;
                 ItemHeight = AppTheme.NavigationRowHeight(this);
                 Indent = bar.LogicalToDeviceUnits(19);
                 var expanded = new HashSet<Favorite>();
@@ -135,7 +128,7 @@ internal sealed partial class BookmarkBar
                 void Add(TreeNodeCollection nodes, Favorite item)
                 {
                     bool root = item == bar.Root;
-                    int icon = root ? 2 : item.IsGroup ? 1 : 0;
+                    int icon = root ? 0 : icons.Index(item);
                     var n = nodes.Add("", root ? "书签" : item.Name, icon, icon);
                     n.Tag = item;
                     n.ToolTipText = root ? "拖入标签页或文件夹添加书签，右键新建分组" : Tooltip(item);

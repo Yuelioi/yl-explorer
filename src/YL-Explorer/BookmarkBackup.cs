@@ -11,7 +11,7 @@ internal static partial class BookmarkBackup
     private const string Format = "YL-Explorer.Bookmarks";
     private const int MaxBytes = 8 * 1024 * 1024;
     private sealed record Document(string Format, int Version, Entry[] Items);
-    private sealed record Entry(string Name, string? Path, Entry[]? Children);
+    private sealed record Entry(string Name, string? Path, Entry[]? Children, byte[]? Picture = null);
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -32,7 +32,7 @@ internal static partial class BookmarkBackup
             throw new InvalidDataException("不能覆盖正在使用的工作区。请另选文件名。");
 
         static Entry Encode(Favorite node) => node.Children is { } children
-            ? new(node.Name, null, children.Select(Encode).ToArray())
+            ? new(node.Name, null, children.Select(Encode).ToArray(), node.Picture)
             : new(node.Name, node.Path, null);
 
         var backup = new Document(Format, 1, tree.Root.Children!.Select(Encode).ToArray());
@@ -96,6 +96,8 @@ internal static partial class BookmarkBackup
             {
                 if (item == null || string.IsNullOrWhiteSpace(item.Name) || item.Name.Any(char.IsControl))
                     throw new InvalidDataException("书签或分组名称无效。请检查备份文件。");
+                if (item.Picture != null && (item.Picture.Length != GroupPicture.Bytes || item.Children == null))
+                    throw new InvalidDataException("分组图标无效，请检查备份文件。");
                 if (item.Children != null)
                 {
                     if (item.Path != null || item.Name.Length > Favorite.MaxGroupLength ||
@@ -107,7 +109,7 @@ internal static partial class BookmarkBackup
                     {
                         groups++;
                         if (existingGroups + groups > Workspace.MaxFavorites) throw Limit();
-                        group = new Favorite("", item.Name, []);
+                        group = new Favorite("", item.Name, []) { Picture = item.Picture };
                         additions.Add((parent, group));
                     }
                     Visit(item.Children, group, depth + 1);

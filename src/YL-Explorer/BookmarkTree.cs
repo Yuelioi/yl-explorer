@@ -9,6 +9,8 @@ internal sealed class Favorite(string path, string name, List<Favorite>? childre
     public string Name { get; set; } = name;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<Favorite>? Children { get; } = children;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? Picture { get; set; }
 
     // Only present while reading flat workspaces through 0.6.6.
     [JsonPropertyName("Group"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -124,7 +126,7 @@ internal sealed class BookmarkTree(List<Favorite> roots)
                     if (depth >= MaxDepth || groups >= Workspace.MaxFavorites ||
                         item.Name.Length > Favorite.MaxGroupLength || byName.ContainsKey(item.Name)) continue;
                     groups++;
-                    var node = new Favorite("", item.Name, Load(item.Children, depth + 1));
+                    var node = new Favorite("", item.Name, Load(item.Children, depth + 1)) { Picture = item.Picture };
                     byName.Add(item.Name, node);
                     result.Add(node);
                     continue;

@@ -47,7 +47,7 @@ internal sealed class BookmarkManager : Form
     };
     private readonly Label count = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
     private readonly Button open, newTab, edit, remove, move;
-    private readonly ImageList icons = new() { ColorDepth = ColorDepth.Depth32Bit };
+    private readonly BookmarkBar.IconList icons;
     private readonly ContextMenuStrip actions = new();
     private Favorite? dragging;
     private TreeNode? hover;
@@ -61,6 +61,7 @@ internal sealed class BookmarkManager : Form
     internal BookmarkManager(BookmarkBar bar, Action save)
     {
         this.bar = bar;
+        icons = new BookmarkBar.IconList(bar, list);
         Text = "管理书签 · YL-Explorer";
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = ShowInTaskbar = false;
@@ -222,7 +223,7 @@ internal sealed class BookmarkManager : Form
             RefreshTree(Tree.Root);
             list.Focus();
         };
-        DpiChanged += (_, _) => BeginInvoke(ApplyMetrics);
+        DpiChanged += (_, _) => BeginInvoke(RefreshView);
         bar.Changed += RefreshView;
     }
 
@@ -278,22 +279,8 @@ internal sealed class BookmarkManager : Form
     private void ApplyMetrics()
     {
         int side = LogicalToDeviceUnits(18);
-        icons.Images.Clear();
-        icons.ImageSize = new Size(side, LogicalToDeviceUnits(30));
-        void AddImage(Image image)
-        {
-            var bitmap = new Bitmap(side, icons.ImageSize.Height);
-            using (var g = Graphics.FromImage(bitmap))
-                g.DrawImage(image, 0, (bitmap.Height - side) / 2, side, side);
-            icons.Images.Add(bitmap);
-        }
-        using var folder = NavigationButton.FolderImage(side);
-        AddImage(folder);
-        using var shortcut = SystemIcons.GetStockIcon(StockIconId.Folder,
-            StockIconOptions.SmallIcon | StockIconOptions.LinkOverlay);
-        using var link = shortcut.ToBitmap();
-        AddImage(link);
-        groups.ImageList = list.SmallImageList = icons;
+        icons.Reset(new Size(side, LogicalToDeviceUnits(30)));
+        groups.ImageList = list.SmallImageList = icons.Images;
         groups.ItemHeight = LogicalToDeviceUnits(34);
         groups.Indent = LogicalToDeviceUnits(22);
     }
@@ -319,13 +306,13 @@ internal sealed class BookmarkManager : Form
         const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
             TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
         int x = node.Bounds.Left;
-        int icon = x - icons.ImageSize.Width - P(2);
+        int icon = x - icons.Images.ImageSize.Width - P(2);
         if (node.Nodes.Count > 0)
             TextRenderer.DrawText(e.Graphics, node.IsExpanded ? FluentIcons.ChevronDown12 : FluentIcons.ChevronRight12,
                 chevron, new Rectangle(icon - groups.Indent + P(2), row.Top, groups.Indent, row.Height),
                 color, flags | TextFormatFlags.HorizontalCenter);
-        if (icons.Images.Count > 0)
-            icons.Draw(e.Graphics, icon, row.Top + (row.Height - icons.ImageSize.Height) / 2, 0);
+        if (node.ImageIndex >= 0 && node.ImageIndex < icons.Images.Images.Count)
+            icons.Images.Draw(e.Graphics, icon, row.Top + (row.Height - icons.Images.ImageSize.Height) / 2, node.ImageIndex);
         TextRenderer.DrawText(e.Graphics, node.Text, groups.Font,
             new Rectangle(x + P(3), row.Top, Math.Max(0, row.Width - x - P(6)), row.Height),
             color, flags | TextFormatFlags.EndEllipsis);
@@ -376,7 +363,7 @@ internal sealed class BookmarkManager : Form
             if (entry.IsGroup) actions.Items.Add("新建子分组…", null, (_, _) => CreateGroup(entry));
             if (entry != Tree.Root)
             {
-                actions.Items.Add(entry.IsGroup ? "重命名分组…" : "编辑书签…", null, (_, _) => Edit(entry));
+                actions.Items.Add(entry.IsGroup ? "编辑分组和图标…" : "编辑书签…", null, (_, _) => Edit(entry));
                 actions.Items.Add(bar.MoveMenu(entry));
                 actions.Items.Add(entry.IsGroup ? BookmarkBar.GroupRemoval(entry) : "移除书签", null, (_, _) => Remove(entry));
             }
@@ -392,11 +379,14 @@ internal sealed class BookmarkManager : Form
         newTab.Enabled = selected != null && (!group || selected.Locations().Length != 0);
         newTab.Text = group ? "全部打开" : "新标签打开";
         open.Text = group ? "进入分组" : "打开";
-        edit.Text = group ? "重命名…" : "编辑…";
         remove.Text = group ? BookmarkBar.GroupRemoval(selected!) : "移除书签";
     }
 
-    private void RefreshView() => RefreshTree(Current);
+    private void RefreshView()
+    {
+        ApplyMetrics();
+        RefreshTree(Current);
+    }
 
     private void RefreshTree(Favorite selected)
     {
@@ -408,7 +398,8 @@ internal sealed class BookmarkManager : Form
             TreeNode? match = null;
             TreeNode Build(Favorite node)
             {
-                var item = new TreeNode(node.Name) { Tag = node, ToolTipText = node.Name };
+                int index = icons.Index(node);
+                var item = new TreeNode(node.Name, index, index) { Tag = node, ToolTipText = node.Name };
                 foreach (var child in node.Children!.Where(n => n.IsGroup)) item.Nodes.Add(Build(child));
                 if (node == selected) match = item;
                 return item;
@@ -441,7 +432,7 @@ internal sealed class BookmarkManager : Form
             {
                 string detail = f.IsGroup ? $"{f.Children!.Count} 项" : f.Path;
                 if (term.Length > 0) detail = Tree.Parent(f)!.Name + "  ›  " + detail;
-                list.Items.Add(new ListViewItem(new[] { f.Name, detail }, f.IsGroup ? 0 : 1)
+                list.Items.Add(new ListViewItem(new[] { f.Name, detail }, icons.Index(f))
                     { Tag = f, ToolTipText = detail });
             }
             if (list.Items.Count > 0)

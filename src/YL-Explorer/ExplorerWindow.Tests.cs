@@ -6,6 +6,22 @@ internal sealed partial class ExplorerWindow
 {
     private void TestWindowFrame()
     {
+        // WinForms may keep the last caption command as the default after a tray restore.
+        // Its visual state must not depend on that flag, in either theme or at any DPI.
+        foreach (Button button in new[] { minimize, maximize, closeWindow })
+        {
+            using var normal = new Bitmap(button.Width, button.Height);
+            using var asDefault = new Bitmap(button.Width, button.Height);
+            button.NotifyDefault(false);
+            button.DrawToBitmap(normal, button.ClientRectangle);
+            button.NotifyDefault(true);
+            try { button.DrawToBitmap(asDefault, button.ClientRectangle); }
+            finally { button.NotifyDefault(false); }
+            for (int y = 0; y < normal.Height; y++)
+                for (int x = 0; x < normal.Width; x++)
+                    if (normal.GetPixel(x, y) != asDefault.GetPixel(x, y))
+                        throw new InvalidOperationException($"Unexpected default highlight on {button.AccessibleName}");
+        }
         var original = Bounds;
         string? normalHint = tips.GetToolTip(maximize);
         if (string.IsNullOrWhiteSpace(normalHint) || normalHint != maximize.AccessibleName)
@@ -29,6 +45,36 @@ internal sealed partial class ExplorerWindow
             closeWindow.Right > ClientSize.Width || strip.Height > layout.Top ||
             FrameHit(new Point(maximize.Left + maximize.Width / 2, maximize.Height / 2)) != HitMaxButton)
             throw new InvalidOperationException("Tab strip is not sharing the caption with usable window controls");
+    }
+
+    private static async Task TestCustomIcon(string scratch)
+    {
+        string path = Directory.CreateDirectory(Path.Combine(scratch, "自定义图标")).FullName;
+        string ini = Path.Combine(path, "desktop.ini");
+        try
+        {
+            File.WriteAllText(ini, $"[.ShellClassInfo]\r\nIconResource={Application.ExecutablePath},0\r\n",
+                System.Text.Encoding.Unicode);
+            File.SetAttributes(ini, FileAttributes.Hidden | FileAttributes.System);
+            File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+            using var bar = new BookmarkBar([new(path, "项目"), new(scratch, "普通")]);
+            using var strip = new TabStrip { Size = new Size(640, 36) };
+            strip.RefreshTabs([("旧标签", scratch, false, false)], 0);
+            strip.RefreshTabs([("项目", path, true, false)], 0);
+            var button = strip.Controls.OfType<Button>().Single(c => c.Text == "项目");
+            byte[] Pixels(Image? image) => image == null ? [] : GroupPicture.Encode(image);
+            await WaitUntil(() =>
+            {
+                var expected = Pixels(bar.Items[0].Image);
+                return !expected.SequenceEqual(Pixels(bar.Items[1].Image)) && expected.SequenceEqual(Pixels(button.Image));
+            }, "A pinned tab and bookmark did not receive the same custom Shell icon");
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Directory);
+            if (File.Exists(ini)) { File.SetAttributes(ini, FileAttributes.Normal); File.Delete(ini); }
+            Directory.Delete(path);
+        }
     }
 
     private async Task TestAddressNavigation(string scratch)

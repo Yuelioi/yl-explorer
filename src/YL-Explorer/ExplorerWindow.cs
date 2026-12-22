@@ -221,7 +221,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
                 int width = LogicalToDeviceUnits(2);
                 int center = bounds.Left + (bounds.Width - width) / 2;
                 using var rule = new SolidBrush(Focused && ShowFocusCues ? AppTheme.Accent :
-                    AppTheme.Dark ? Color.FromArgb(111, 123, 139) : Color.FromArgb(154, 168, 185));
+                    AppTheme.Dark ? Color.Gray : Color.FromArgb(154, 168, 185));
                 e.Graphics.FillRectangle(rule, center, 0, width, Height);
                 return;
             }

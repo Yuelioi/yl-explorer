@@ -56,7 +56,7 @@ internal sealed partial class ExplorerWindow
         ForeColor = AppTheme.Ink;
         header.BackColor = layout.BackColor = left.BackColor = right.BackColor =
             bookmarks.BackColor = AppTheme.Paper;
-        columns.BackColor = AppTheme.Dark ? Color.FromArgb(46, 50, 56) : Color.FromArgb(235, 239, 244);
+        columns.BackColor = AppTheme.Dark ? AppTheme.Selection : Color.FromArgb(235, 239, 244);
         bookmarks.ForeColor = AppTheme.Ink;
         left.Panel1.BackColor = AppTheme.Paper;
         foreach (var button in new[] { foldTabs, searchTabs })
@@ -111,9 +111,9 @@ internal sealed partial class ExplorerWindow
         bool dark = AppTheme.Dark;
         minimize.ForeColor = maximize.ForeColor = closeWindow.ForeColor = dark ? Color.White : ForeColor;
         minimize.FlatAppearance.MouseOverBackColor = maximize.FlatAppearance.MouseOverBackColor =
-            dark ? Color.FromArgb(55, 71, 94) : CaptionHover;
+            dark ? AppTheme.Hover : CaptionHover;
         minimize.FlatAppearance.MouseDownBackColor = maximize.FlatAppearance.MouseDownBackColor =
-            dark ? Color.FromArgb(79, 95, 115) : Color.FromArgb(179, 189, 201);
+            dark ? AppTheme.Selection : Color.FromArgb(179, 189, 201);
         bookmarks.Options = value;
         SyncStar();
         if (started) bookmarks.RefreshItems();

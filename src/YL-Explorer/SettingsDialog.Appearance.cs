@@ -156,20 +156,21 @@ internal sealed partial class SettingsDialog
             {
                 using var sky = new LinearGradientBrush(bounds, dark ? Color.FromArgb(33, 49, 99) : Color.FromArgb(147, 208, 255),
                     dark ? Color.FromArgb(100, 80, 176) : Color.FromArgb(194, 194, 255), 32f);
-                using var sheet = new SolidBrush(dark ? Color.FromArgb(31, 34, 43) : Color.White);
-                using var bar = new SolidBrush(dark ? Color.FromArgb(59, 64, 79) : Color.FromArgb(227, 235, 248));
-                using var accent = new SolidBrush(dark ? Color.FromArgb(138, 195, 255) : Color.FromArgb(59, 130, 225));
+                using var sheet = new SolidBrush(dark ? AppTheme.DarkPalette.Paper : Color.White);
+                using var bar = new SolidBrush(dark ? AppTheme.DarkPalette.TabBar : Color.FromArgb(227, 235, 248));
+                using var lineBrush = new SolidBrush(dark ? AppTheme.DarkPalette.Selection : bar.Color);
+                using var accent = new SolidBrush(dark ? AppTheme.DarkPalette.Accent : Color.FromArgb(59, 130, 225));
                 g.FillRectangle(sky, bounds);
                 int x = bounds.Left + bounds.Width / 7, top = bounds.Top + P(13), w = Width - 2 * x;
                 g.FillRoundedRectangle(sheet, new Rectangle(x, top, w, bounds.Height), new Size(P(9), P(9)));
                 g.FillRectangle(bar, x, top + P(13), w / 3, bounds.Height);
                 g.FillEllipse(accent, x + P(6), top + P(5), P(4), P(4));
-                g.FillRectangle(bar, x + P(14), top + P(5), w / 4, P(4));
+                g.FillRectangle(lineBrush, x + P(14), top + P(5), w / 4, P(4));
                 for (int i = 0; i < 3; i++)
                 {
                     int line = top + P(19 + i * 11);
                     g.FillRectangle(i == 0 ? accent : sheet, x + P(6), line, w / 3 - P(12), P(5));
-                    g.FillRectangle(bar, x + w / 3 + P(7), line, w / 2 - P(8 * i), P(5));
+                    g.FillRectangle(lineBrush, x + w / 3 + P(7), line, w / 2 - P(8 * i), P(5));
                 }
             }
         }

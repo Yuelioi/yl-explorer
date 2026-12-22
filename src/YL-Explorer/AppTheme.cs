@@ -19,15 +19,26 @@ internal static partial class AppTheme
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     private static extern int SetWindowTheme(nint window, string appName, string? subId);
 
-    internal static Color Paper => Dark ? Color.FromArgb(32, 32, 32) : Color.White;
-    internal static Color Surface => Dark ? Color.FromArgb(42, 43, 46) : Color.FromArgb(247, 248, 250);
-    internal static Color Ink => Dark ? Color.FromArgb(237, 239, 243) : Color.FromArgb(31, 39, 50);
-    internal static Color Muted => Dark ? Color.FromArgb(185, 194, 207) : Color.FromArgb(83, 99, 120);
-    internal static Color Line => Dark ? Color.FromArgb(75, 79, 86) : Color.FromArgb(218, 223, 230);
-    internal static Color Accent => Dark ? Color.FromArgb(122, 192, 255) : Color.FromArgb(0, 101, 181);
-    internal static Color Selection => Dark ? Color.FromArgb(44, 68, 94) : Color.FromArgb(230, 241, 255);
-    internal static Color NavigationSelection => Dark ? Color.FromArgb(51, 51, 51) : Color.FromArgb(217, 217, 217);
-    internal static Color Hover => Dark ? Color.FromArgb(56, 64, 75) : Color.FromArgb(234, 242, 252);
+    // The theme picker also draws these solid colors when the app is light.
+    internal static class DarkPalette
+    {
+        internal static readonly Color TabBar = Color.FromArgb(0x0A, 0x0A, 0x0A);
+        internal static readonly Color Canvas = Color.FromArgb(0x1C, 0x1C, 0x1C);
+        internal static readonly Color Paper = Color.FromArgb(0x20, 0x20, 0x20);
+        internal static readonly Color Hover = Color.FromArgb(0x2C, 0x2C, 0x2C);
+        internal static readonly Color Selection = Color.FromArgb(0x33, 0x33, 0x33);
+        internal static readonly Color Accent = Color.FromArgb(122, 192, 255);
+    }
+
+    internal static Color Paper => Dark ? DarkPalette.Paper : Color.White;
+    internal static Color Surface => Dark ? DarkPalette.Canvas : Color.FromArgb(247, 248, 250);
+    internal static Color Ink => Dark ? Color.WhiteSmoke : Color.FromArgb(31, 39, 50);
+    internal static Color Muted => Dark ? Color.FromArgb(200, 200, 200) : Color.FromArgb(83, 99, 120);
+    internal static Color Line => Dark ? Color.FromArgb(77, 77, 77) : Color.FromArgb(218, 223, 230);
+    internal static Color Accent => Dark ? DarkPalette.Accent : Color.FromArgb(0, 101, 181);
+    internal static Color Selection => Dark ? DarkPalette.Selection : Color.FromArgb(230, 241, 255);
+    internal static Color NavigationSelection => Dark ? DarkPalette.Selection : Color.FromArgb(217, 217, 217);
+    internal static Color Hover => Dark ? DarkPalette.Hover : Color.FromArgb(234, 242, 252);
 
     internal static int NavigationRowHeight(Control control)
     {
@@ -130,7 +141,7 @@ internal static partial class AppTheme
             // A disabled flat button ignores ForeColor and uses a system text colour.
             e.Graphics.Clear(Surface);
             ControlPaint.DrawBorder(e.Graphics, ClientRectangle, Line, ButtonBorderStyle.Solid);
-            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Color.FromArgb(157, 165, 177),
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Color.FromArgb(165, 165, 165),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
                 TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
@@ -238,9 +249,9 @@ internal static partial class AppTheme
         public override Color MenuItemSelected => Hover;
         public override Color MenuItemSelectedGradientBegin => Hover;
         public override Color MenuItemSelectedGradientEnd => Hover;
-        public override Color MenuItemPressedGradientBegin => Hover;
-        public override Color MenuItemPressedGradientMiddle => Hover;
-        public override Color MenuItemPressedGradientEnd => Hover;
+        public override Color MenuItemPressedGradientBegin => Selection;
+        public override Color MenuItemPressedGradientMiddle => Selection;
+        public override Color MenuItemPressedGradientEnd => Selection;
         public override Color MenuItemBorder => Hover;
         public override Color ImageMarginGradientBegin => Surface;
         public override Color ImageMarginGradientMiddle => Surface;
@@ -249,6 +260,6 @@ internal static partial class AppTheme
         public override Color SeparatorLight => Surface;
         public override Color CheckBackground => Selection;
         public override Color CheckSelectedBackground => Hover;
-        public override Color CheckPressedBackground => Hover;
+        public override Color CheckPressedBackground => Selection;
     }
 }

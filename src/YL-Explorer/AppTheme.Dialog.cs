@@ -4,10 +4,10 @@ namespace YLExplorer;
 
 internal static partial class AppTheme
 {
-    internal static Color Canvas => Dark ? Color.FromArgb(24, 26, 30) : Color.FromArgb(245, 247, 250);
-    internal static Color Edge => Dark ? Color.FromArgb(54, 57, 63) : Color.FromArgb(228, 232, 238);
+    internal static Color Canvas => Dark ? DarkPalette.Canvas : Color.FromArgb(245, 247, 250);
+    internal static Color Edge => Dark ? Color.FromArgb(56, 56, 56) : Color.FromArgb(228, 232, 238);
     internal static Color Primary => Dark ? Accent : Color.FromArgb(15, 100, 205);
-    internal static Color OnPrimary => Dark ? Color.FromArgb(17, 35, 52) : Color.White;
+    internal static Color OnPrimary => Dark ? Color.Black : Color.White;
 
     // Each row paints only its own slice, so a long group can scroll without a group-sized bitmap.
     internal sealed class DialogCard : Panel

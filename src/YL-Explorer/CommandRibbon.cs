@@ -16,7 +16,7 @@ internal sealed class CommandRibbon : Panel
     private static Color Ink => AppTheme.Ink;
     private static Color Line => AppTheme.Line;
     private static Color Surface => AppTheme.Surface;
-    private static Color Accent => AppTheme.Selection;
+    private static Color Hover => AppTheme.Dark ? AppTheme.Hover : AppTheme.Selection;
     private readonly Button[] tabs;
     private readonly Button collapse, more;
     private readonly List<Heading> headings = [];
@@ -95,7 +95,8 @@ internal sealed class CommandRibbon : Panel
         {
             b.BackColor = AppTheme.Paper;
             b.ForeColor = Ink;
-            b.FlatAppearance.MouseOverBackColor = Accent;
+            b.FlatAppearance.MouseOverBackColor = Hover;
+            b.FlatAppearance.MouseDownBackColor = AppTheme.Dark ? AppTheme.Selection : Color.Empty;
         }
         PerformLayout();
         Invalidate(true);
@@ -143,7 +144,7 @@ internal sealed class CommandRibbon : Panel
         var button = new Button { FlatStyle = FlatStyle.Flat, ForeColor = Ink, BackColor = Color.White,
             Text = text, AccessibleName = help, Tag = help, Margin = Padding.Empty };
         button.FlatAppearance.BorderSize = 0;
-        button.FlatAppearance.MouseOverBackColor = Accent;
+        button.FlatAppearance.MouseOverBackColor = Hover;
         tips.SetToolTip(button, help);
         Controls.Add(button);
         return button;
@@ -367,7 +368,10 @@ internal sealed class CommandRibbon : Panel
         protected override void OnPaint(PaintEventArgs e)
         {
             bool hot = hovered && Enabled;
-            e.Graphics.Clear(Checked || hot ? (hot && MouseButtons == MouseButtons.Left ? AppTheme.Hover : Accent) : Surface);
+            bool pressed = hot && MouseButtons == MouseButtons.Left;
+            var background = pressed && !AppTheme.Dark ? AppTheme.Hover
+                : Checked || pressed ? AppTheme.Selection : hot ? Hover : Surface;
+            e.Graphics.Clear(background);
             var color = !Enabled ? Color.FromArgb(144, 150, 158)
                 : Item.Command == FileCommand.Delete ? (AppTheme.Dark ? Color.Salmon : Color.FromArgb(190, 48, 48))
                 : Checked || hot ? AppTheme.Accent : NavigationButton.Ink;

@@ -76,7 +76,7 @@ internal sealed partial class TabStrip
 
     private int ArrangeRail(int row, int count)
     {
-        Rail.BackColor = grip.BackColor = AppTheme.Paper;
+        Rail.BackColor = grip.BackColor = Dark ? BackColor : AppTheme.Paper;
         grip.SetBounds(Rail.Width - Px(6), 0, Px(6), Rail.Height);
         grip.Cursor = iconsOnly ? Cursors.Default : Cursors.VSplit;
         bool scroll = !iconsOnly && entries.Count > count;
@@ -106,7 +106,7 @@ internal sealed partial class TabStrip
 
     private void PaintRail(object? sender, PaintEventArgs e)
     {
-        using var selection = new SolidBrush(AppTheme.NavigationSelection);
+        using var selection = new SolidBrush(ActiveTab);
         using var accent = new SolidBrush(AppTheme.Accent);
         foreach (var chip in chips)
         {

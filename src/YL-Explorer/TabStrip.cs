@@ -2,16 +2,15 @@ namespace YLExplorer;
 
 internal sealed partial class TabStrip : Panel
 {
-    internal static readonly Color Bar = Color.FromArgb(235, 239, 244);
+    internal static Color Bar => AppTheme.Dark ? AppTheme.DarkPalette.TabBar : Color.FromArgb(235, 239, 244);
     private static readonly Color Ink = Color.FromArgb(30, 34, 40);
     private Preferences options = Preferences.Default;
     private bool Dark => AppTheme.Dark;
-    private Color Inactive => Dark ? Color.FromArgb(24, 33, 48) : Bar;
-    private Color ActiveTab => Dark ? Color.FromArgb(77, 93, 118) : Color.White;
-    private static readonly Color Hover = Color.FromArgb(245, 248, 251);
+    private Color ActiveTab => vertical && !Dark ? AppTheme.NavigationSelection : AppTheme.Paper;
+    private static Color Hover => AppTheme.Dark ? AppTheme.Hover : Color.FromArgb(245, 248, 251);
     private readonly ToolTip tips = new() { AutoPopDelay = 5000, InitialDelay = 450 };
     private readonly List<TabChip> entries = [];
-    private readonly List<(int Index, Button Name, Button? Close)> chips = [];
+    private readonly List<(int Index, TabLabel Name, Button? Close)> chips = [];
     private readonly Font symbols = FluentIcons.Create(12);
     private readonly Font closeSymbol = FluentIcons.Create(9);
     private readonly Dictionary<StockIconId, Bitmap> icons = [];
@@ -45,12 +44,13 @@ internal sealed partial class TabStrip : Panel
     {
         options = preferences;
         AppTheme.StyleExplorerControl(railScroll);
-        BackColor = Dark ? Color.FromArgb(24, 33, 48) : Bar;
+        BackColor = Bar;
         foreach (var button in new[] { logo, add, more })
         {
             button.BackColor = BackColor;
             button.ForeColor = Dark ? Color.White : Ink;
-            button.FlatAppearance.MouseOverBackColor = Dark ? ActiveTab : Hover;
+            button.FlatAppearance.MouseOverBackColor = Hover;
+            button.FlatAppearance.MouseDownBackColor = Dark ? AppTheme.Selection : Color.Empty;
         }
         tips.SetToolTip(add, add.AccessibleName = options.WithHint("新建标签", TabAction.New));
         tips.SetToolTip(logo, logo.AccessibleName = options.WithHint("YL-Explorer · 工具与设置", "Alt+M"));
@@ -201,7 +201,8 @@ internal sealed partial class TabStrip : Panel
                 var item = entries[index];
                 if (rebuild)
                 {
-                    var name = Make("", "", () => SelectTab?.Invoke(index), new TabLabel(symbols), TabHost);
+                    var name = new TabLabel(symbols);
+                    Make("", "", () => SelectTab?.Invoke(index), name, TabHost);
                     Point press = Point.Empty;
                     name.MouseDown += (_, e) =>
                     {
@@ -223,7 +224,9 @@ internal sealed partial class TabStrip : Panel
                     {
                         close = Make(FluentIcons.Dismiss12, "", () => CloseTab?.Invoke(index), parent: TabHost);
                         close.Font = closeSymbol;
-                        close.FlatAppearance.MouseOverBackColor = Color.FromArgb(248, 213, 212);
+                        // Keep the close area on the same background as the hovered label.
+                        name.MouseEnter += (_, _) => { if (Dark) close.BackColor = name.Fill; };
+                        name.MouseLeave += (_, _) => { if (Dark) close.BackColor = name.Fill; };
                         if (vertical)
                         {
                             name.MouseEnter += UpdateRailHover;
@@ -235,15 +238,15 @@ internal sealed partial class TabStrip : Panel
                     chips.Add((index, name, close));
                 }
                 var chip = chips[i - start];
-                var bg = vertical ? (i == active ? AppTheme.NavigationSelection : Rail.BackColor) : i == active ? ActiveTab : Inactive;
+                var bg = i == active ? ActiveTab : TabHost.BackColor;
                 int closeWidth = chip.Close == null ? 0 : Px(22);
                 int inset = Px(7), y = vertical ? RailInset + (i - start) * row : top > 0 ? top + 1 : 0;
                 int labelWidth = Math.Max(1, width - closeWidth - 2 * inset);
                 chip.Name.Bounds = new Rectangle(left + inset, y, labelWidth, vertical ? row : Height - y - 1);
                 chip.Name.BackColor = bg;
                 chip.Name.ForeColor = Dark ? Color.White : i == active ? Ink : Color.FromArgb(65, 74, 86);
-                chip.Name.FlatAppearance.MouseOverBackColor = i == active ? bg : Dark ? Color.FromArgb(49, 61, 79) : Hover;
-                ((TabLabel)chip.Name).Pinned = item.Pinned;
+                chip.Name.FlatAppearance.MouseOverBackColor = i == active ? bg : Hover;
+                chip.Name.Pinned = item.Pinned;
                 chip.Name.Image = ImageFor(item);
                 chip.Name.Text = iconsOnly ? "" : item.Name;
                 chip.Name.AccessibleName = (item.Pinned ? "固定标签 " : "标签 ") + item.Name;
@@ -251,7 +254,7 @@ internal sealed partial class TabStrip : Panel
                 tips.SetToolTip(chip.Name, item.Hint);
                 if (chip.Close != null)
                 {
-                    chip.Close.BackColor = bg;
+                    chip.Close.BackColor = Dark ? chip.Name.Fill : bg;
                     chip.Close.ForeColor = Dark ? Color.WhiteSmoke : Color.FromArgb(98, 106, 117);
                     chip.Close.FlatAppearance.MouseOverBackColor = Dark ? Color.FromArgb(180, 50, 56) : Color.FromArgb(248, 213, 212);
                     chip.Close.Bounds = new Rectangle(chip.Name.Right, y, closeWidth, chip.Name.Height);
@@ -292,12 +295,13 @@ internal sealed partial class TabStrip : Panel
             SetStyle(ControlStyles.StandardDoubleClick, true);
         }
         private bool hot;
-        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hot = true; Invalidate(); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hot = false; Invalidate(); }
+        internal Color Fill => hot ? FlatAppearance.MouseOverBackColor : BackColor;
+        protected override void OnMouseEnter(EventArgs e) { hot = true; base.OnMouseEnter(e); Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { hot = false; base.OnMouseLeave(e); Invalidate(); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            e.Graphics.Clear(hot ? FlatAppearance.MouseOverBackColor : BackColor);
+            e.Graphics.Clear(Fill);
             int side = LogicalToDeviceUnits(16);
             int x = Text.Length == 0 ? (Width - side) / 2 : LogicalToDeviceUnits(3);
             if (Image != null) e.Graphics.DrawImage(Image, x, (Height - side) / 2, side, side);
@@ -440,7 +444,7 @@ internal sealed partial class TabStrip : Panel
     {
         base.OnPaint(e);
         var g = e.Graphics;
-        using var line = new Pen(Dark ? Color.FromArgb(85, 99, 116) : Color.FromArgb(200, 207, 216));
+        using var line = new Pen(Dark ? AppTheme.Line : Color.FromArgb(200, 207, 216));
         using var activeFill = new SolidBrush(ActiveTab);
         using var activeEdge = new Pen(ActiveTab);
         g.DrawLine(line, 0, Height - 1, Width, Height - 1);

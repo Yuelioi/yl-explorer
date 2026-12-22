@@ -110,6 +110,8 @@ internal sealed partial class SettingsDialog : Form
                 Bounds = new(Rail, 68, Body, Height96 - 132), Visible = false,
                 AccessibleName = Sections[i].Title, AutoScroll = true, AutoScrollMargin = new Size(0, 14)
             };
+            if (AppTheme.Dark)
+                stack.HandleCreated += (sender, _) => AppTheme.StyleExplorerControl((Panel)sender!);
             Controls.Add(stack);
             y = 0;
             lastRow = null;

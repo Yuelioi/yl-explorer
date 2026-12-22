@@ -171,7 +171,7 @@
 
 ## 连接 Quicker
 
-适用于 YL-Explorer 0.9.8 和 [Quicker 2.3.62 或更新版本](https://getquicker.net/v2/versions)。Quicker 1.x 的「自定义打开所在位置命令」无法测试文件管理器协议。请先退出旧版的所有窗口，再启动新版。安装版和便携版均使用自己的主程序接入，无需安装插件。
+适用于 YL-Explorer 0.9.9 和 [Quicker 2.3.62 或更新版本](https://getquicker.net/v2/versions)。Quicker 1.x 的「自定义打开所在位置命令」无法测试文件管理器协议。请先退出旧版的所有窗口，再启动新版。安装版和便携版均使用自己的主程序接入，无需安装插件。
 
 1. 在 YL-Explorer 按 **Ctrl+,**，进入「系统集成」，向下滚动到 Quicker。
 2. 开启「允许 Quicker 访问文件窗口」，直接点「复制路径」。如需切换目录或更改选区，请先关闭设置窗口。

@@ -45,7 +45,7 @@ internal sealed partial class SettingsDialog
             quicker.Checked = enabled;
         };
         var help = Row(88);
-        Caption(help, "在 Quicker 的「接入其他资源管理器」中添加下方路径并测试连接。请用普通权限运行两个程序。",
+        Caption(help, "将下方路径复制到 Quicker 的「接入其他资源管理器」中，点击「测试连接」。",
             18, 2, help.Width - 36, 40, color: Muted).Anchor = Across;
         var path = new TextBox { ReadOnly = true, Text = Application.ExecutablePath, AccessibleName = "程序路径",
             BackColor = AppTheme.Paper, ForeColor = AppTheme.Ink, BorderStyle = BorderStyle.None,

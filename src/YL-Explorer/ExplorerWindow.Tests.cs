@@ -635,6 +635,11 @@ internal sealed partial class ExplorerWindow
                 await ExpectPath(second.Active!, location);
                 var before = first.Options;
                 var views = new QuickerRequest("access", "views", new(), null);
+                if (!QuickerBridge.CanControlWindow(windowAdmin: true, callerAdmin: true) ||
+                    !QuickerBridge.CanControlWindow(windowAdmin: false, callerAdmin: true) ||
+                    !QuickerBridge.CanControlWindow(windowAdmin: false, callerAdmin: false) ||
+                    QuickerBridge.CanControlWindow(windowAdmin: true, callerAdmin: false))
+                    throw new InvalidOperationException("Quicker window permission check failed");
                 first.SaveQuicker(true);
                 if (session.Windows.Any(w => w.Options != (before with { QuickerEnabled = true })) ||
                     Workspace.Read(path).State.Options?.QuickerEnabled != true)

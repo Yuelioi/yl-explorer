@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
+using System.Security.AccessControl;
 using System.Security.Principal;
 
 namespace YLExplorer;
@@ -16,10 +17,38 @@ internal sealed class QuickerBridge : IDisposable
     [DllImport("kernel32.dll")]
     private static extern bool GetNamedPipeClientSessionId(SafePipeHandle pipe, out int sessionId);
 
-    private static bool Elevated()
+    [DllImport("kernel32.dll")]
+    private static extern bool GetNamedPipeServerSessionId(SafePipeHandle pipe, out int sessionId);
+
+    // CurrentUserOnly compares token owners, which can change from the user SID
+    // to Administrators after elevation. Bind both ends to the actual account.
+    private static PipeSecurity PipeFor(SecurityIdentifier user)
     {
-        using var identity = WindowsIdentity.GetCurrent();
-        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        var security = new PipeSecurity();
+        security.SetOwner(user);
+        security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.FullControl, AccessControlType.Allow));
+        return security;
+    }
+
+    internal static bool CanControlWindow(bool windowAdmin, bool callerAdmin) => !windowAdmin || callerAdmin;
+
+    private static void CheckCaller(NamedPipeServerStream pipe, SecurityIdentifier user, int sessionId, bool windowAdmin)
+    {
+        if (!GetNamedPipeClientSessionId(pipe.SafePipeHandle, out int caller) || caller != sessionId)
+            throw QuickerError.ConnectionDenied();
+
+        // Inspect the identity attached to the request, never a PID or a field supplied by the client.
+        bool sameUser = false, callerAdmin = false;
+        pipe.RunAsClient(() =>
+        {
+            using var identity = WindowsIdentity.GetCurrent(ifImpersonating: true);
+            if (identity?.User != user) return;
+            sameUser = true;
+            callerAdmin = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        });
+        if (!sameUser) throw QuickerError.ConnectionDenied();
+        if (!CanControlWindow(windowAdmin, callerAdmin))
+            throw QuickerError.Denied("当前连接无法操作管理员窗口。请退出所有 YL-Explorer 窗口和托盘进程，以普通权限重新打开。");
     }
 
     internal static int Run(string[] args)
@@ -54,7 +83,6 @@ internal sealed class QuickerBridge : IDisposable
                 stream.ReadExactly(bytes);
             }
             var request = QuickerRequest.Parse(bytes, out id);
-            if (Elevated()) throw QuickerError.Denied("连接程序以管理员身份运行。请用普通权限启动 Quicker 和 YL-Explorer，再重试。");
             bool running = Mutex.TryOpenExisting(@"Local\" + LaunchPipe.SessionName, out var mutex);
             mutex?.Dispose();
             if (!running)
@@ -135,9 +163,14 @@ internal sealed class QuickerBridge : IDisposable
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         using var pipe = new NamedPipeClientStream(".", Name, PipeDirection.InOut,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Identification);
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
         try { await pipe.ConnectAsync(running ? 2500 : 8000, deadline.Token); }
         catch (TimeoutException) { throw new QuickerError("notRunning", "连接超时。请退出所有 YL-Explorer 窗口，重新打开后再试。"); }
+        using var identity = WindowsIdentity.GetCurrent();
+        using var process = Process.GetCurrentProcess();
+        if (identity.User == null || pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) != identity.User ||
+            !GetNamedPipeServerSessionId(pipe.SafePipeHandle, out int server) || server != process.SessionId)
+            throw QuickerError.ConnectionDenied();
         await Write(pipe, bytes, deadline.Token);
         return await Read(pipe, deadline.Token);
     }
@@ -166,6 +199,10 @@ internal sealed class QuickerBridge : IDisposable
         var ui = SynchronizationContext.Current ?? throw new InvalidOperationException();
         using var process = Process.GetCurrentProcess();
         int sessionId = process.SessionId;
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User ?? throw new InvalidOperationException();
+        var security = PipeFor(user);
+        bool windowAdmin = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
         var token = stop.Token;
         _ = Task.Run(async () =>
         {
@@ -173,8 +210,8 @@ internal sealed class QuickerBridge : IDisposable
             {
                 try
                 {
-                    using var pipe = new NamedPipeServerStream(Name, PipeDirection.InOut, 1,
-                        PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                    using var pipe = NamedPipeServerStreamAcl.Create(Name, PipeDirection.InOut, 1,
+                        PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
                     await pipe.WaitForConnectionAsync(token);
                     using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
                     limit.CancelAfter(TimeSpan.FromSeconds(10));
@@ -183,10 +220,7 @@ internal sealed class QuickerBridge : IDisposable
                     byte[] reply;
                     try
                     {
-                        if (!GetNamedPipeClientSessionId(pipe.SafePipeHandle, out int caller) || caller != sessionId)
-                            throw QuickerError.Denied("无法确认同一登录会话。请在同一个 Windows 桌面中启动 Quicker 和 YL-Explorer。");
-                        if (Elevated())
-                            throw QuickerError.Denied("YL-Explorer 正在以管理员身份运行。请退出所有窗口，使用普通权限重新启动。");
+                        CheckCaller(pipe, user, sessionId, windowAdmin);
                         var result = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
                         var ct = limit.Token;
                         ui.Post(async _ =>

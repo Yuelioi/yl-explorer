@@ -14,7 +14,7 @@ internal sealed class QuickerError(string code, string message) : Exception(mess
     public static QuickerError Changed() => new("stateChanged", "窗口状态已变化，请重新获取后再试。");
     public static QuickerError Denied(string message) => new("accessDenied", message);
     public static QuickerError Disabled() => Denied("Quicker 访问已关闭。请在 YL-Explorer 的「设置 → 系统集成」中开启「允许 Quicker 访问文件窗口」。");
-    public static QuickerError ConnectionDenied() => Denied("无法连接文件窗口。请确认两个程序使用同一 Windows 账户，并均以普通权限运行。");
+    public static QuickerError ConnectionDenied() => Denied("无法连接文件窗口。请在同一 Windows 账户和登录会话中运行两个程序。如果只提升了 YL-Explorer 的权限，请以普通权限重新打开它。");
     public static QuickerError WindowBusy() => Denied("文件窗口正在等待操作。请先关闭设置或其他对话框，再重试。");
     public static QuickerError PathDenied() => Denied("无法访问目标文件或文件夹。请检查该位置的访问权限，再重试。");
     public static QuickerError Large() => new("tooLarge", "数据过多，请减少项目数量。");

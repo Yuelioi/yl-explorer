@@ -38,8 +38,14 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         bool profile = args is ["--profile", _];
         bool shellFolder = args.Length > 0 && args[0] == "--shell-folder";
-        bool shell = shellFolder;
+        var mode = shellFolder ? LaunchMode.ShellFolder : LaunchMode.Open;
         string[] locations = smoke || profile ? [] : args;
+        if (args.Length > 0 && args[0].StartsWith(ShellFolder.SelectPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!ShellFolder.TryParseSelect(args, out var target)) return 2;
+            locations = [target];
+            mode = LaunchMode.Select;
+        }
         using var pipe = smoke ? null : new LaunchPipe();
         string workspace = Workspace.DefaultPath;
         if (!smoke)
@@ -72,7 +78,8 @@ internal static class Program
                 if (args is ["--open-home"])
                 {
                     locations = [(Workspace.Read(workspace).State.Options ?? Preferences.Default).Home];
-                    shell = true;
+                    // A running instance opens Home as a normal target, not an in-place folder verb.
+                    if (pipe!.IsPrimary) mode = LaunchMode.ShellFolder;
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
@@ -97,10 +104,10 @@ internal static class Program
         {
             if (quickerStart) return 0;
             string?[] paths = locations.Length == 0 ? [null] :
-                locations.Take(Workspace.MaxTabs).Select(path => (string?)(shell || Workspace.ValidLocation(path) ? path :
+                locations.Take(Workspace.MaxTabs).Select(path => (string?)(mode != LaunchMode.Open || Workspace.ValidLocation(path) ? path :
                     Path.GetFullPath(Environment.ExpandEnvironmentVariables(path)))).ToArray();
             foreach (var path in paths)
-                if (!pipe.Forward(path, shellFolder))
+                if (!pipe.Forward(path, mode))
                 {
                     MessageBox.Show("已有窗口，但当前无法接收打开请求。请在已有窗口中打开文件夹。",
                         "月离文件管理器", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -112,7 +119,7 @@ internal static class Program
         if (!smoke)
         {
             using var session = new ExplorerSession(workspace);
-            try { session.Start(locations, shell, allowTrayStart: !profile && !quickerStart); }
+            try { session.Start(locations, mode, allowTrayStart: !profile && !quickerStart); }
             catch (IOException e)
             {
                 if (!quickerStart) MessageBox.Show(e.Message, "无法启动 YL-Explorer", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -135,7 +142,7 @@ internal static class Program
             Application.Run(session);
             return Environment.ExitCode;
         }
-        using var window = new ExplorerWindow([], true, false);
+        using var window = new ExplorerWindow([], true, LaunchMode.Open);
         Application.AddMessageFilter(window);
         try
         {

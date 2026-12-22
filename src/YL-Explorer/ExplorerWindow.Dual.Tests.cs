@@ -40,7 +40,7 @@ internal sealed partial class ExplorerWindow
         (Workspace.Empty with { Tabs = [new(a, false), new(b, false)], Options = options with { Theme = BarTheme.Light }, ShowPreview = false }).Save(state);
         using (var session = new ExplorerSession(state, true))
         {
-            session.Start([], false);
+            session.Start([], LaunchMode.Open);
             var w = session.Windows.Single();
             var first = w.Active!;
             await ExpectPath(first, a);
@@ -157,13 +157,18 @@ internal sealed partial class ExplorerWindow
         // changing which side holds each native folder.
         using (var session = new ExplorerSession(state, true))
         {
-            session.Start([a], true);
+            session.Start([a], LaunchMode.ShellFolder);
             var w = session.Windows.Single();
             if (!w.Dual || w.rightActive || w.tabs.Count != 2 || w.splitPercent != 41)
                 throw new InvalidOperationException("External startup discarded the saved split");
             await ExpectPath(w.Active!, a);
             await ExpectPath(w.peer!.Pane!, b);
-            w.peer.Pinned = true;
+            w.AcceptLaunch(child, LaunchMode.Select);
+            await WaitUntil(() => Same(w.Active?.SelectedFolder(), child), "Select did not activate the other pane");
+            if (!w.rightActive || w.tabs.Count != 2 || !Same(w.peer?.Location, a))
+                throw new InvalidOperationException("Selecting a folder changed the split layout");
+            w.ActivateSide(false);
+            w.peer!.Pinned = true;
             w.OpenBookmarkGroup([a, child]);
             var right = w.peer;
             w.AcceptLaunch(child);
@@ -182,7 +187,7 @@ internal sealed partial class ExplorerWindow
         }
         using (var session = new ExplorerSession(state, true))
         {
-            session.Start([], false);
+            session.Start([], LaunchMode.Open);
             var w = session.Windows.Single();
             if (!w.Dual || !w.rightActive || w.splitPercent != 41 || w.find.Query != "")
                 throw new InvalidOperationException("Split layout or active side failed to restore");

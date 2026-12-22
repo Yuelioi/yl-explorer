@@ -15,7 +15,7 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
     internal bool RestoreTabs { get; set; } = true;
     internal bool Exiting => exiting;
 
-    internal void Start(string[] args, bool shell, bool allowTrayStart = true)
+    internal void Start(string[] args, LaunchMode mode, bool allowTrayStart = true)
     {
         var (state, recovered) = Workspace.Read(WorkspacePath);
         if (ReferenceEquals(state, Workspace.Empty) && WorkspacePath != Workspace.DefaultPath && !testing)
@@ -24,7 +24,7 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
             state = state with { Options = restored with { QuickerEnabled = false, EnhancedFolderRouting = false } };
         var options = state.Options ?? Preferences.Default;
         AppTheme.Configure(options.Theme);
-        bool hidden = allowTrayStart && !recovered && !shell && args.Length == 0 && options.StartInTray;
+        bool hidden = allowTrayStart && !recovered && mode == LaunchMode.Open && args.Length == 0 && options.StartInTray;
         Favorites.AddRange(state.Favorites);
         RestoreTabs = state.RestoreTabs;
         starting = true;
@@ -32,8 +32,17 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
         {
             if (state.RestoreTabs && state.OtherWindows != null)
                 foreach (var secondary in state.OtherWindows)
-                    Open(state.ForWindow(secondary), [], false, false, hidden: hidden);
-            recent = Open(state, args, shell, recovered, hidden: hidden);
+                    Open(state.ForWindow(secondary), [], LaunchMode.Open, false, hidden: hidden);
+            // A restored secondary window may already own the requested parent.
+            var owner = mode == LaunchMode.Select && options.ReuseExternal
+                ? FindOwner(args[0], mode) : null;
+            recent = Open(state, owner == null ? args : [], owner == null ? mode : LaunchMode.Open,
+                recovered, hidden: hidden);
+            if (owner != null)
+            {
+                recent = owner;
+                owner.AcceptLaunch(args[0], mode);
+            }
             SetTray(options.UseTray);
             context = SynchronizationContext.Current;
             try { SetEnhancedRouting(recent.Options.EnhancedFolderRouting); }
@@ -73,10 +82,10 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
         base.Dispose(disposing);
     }
 
-    private ExplorerWindow Open(Workspace state, string[] args, bool shell, bool recovered,
+    private ExplorerWindow Open(Workspace state, string[] args, LaunchMode mode, bool recovered,
         ExplorerWindow.FolderTab? incoming = null, bool hidden = false)
     {
-        var form = new ExplorerWindow(args, testing, shell, WorkspacePath, this);
+        var form = new ExplorerWindow(args, testing, mode, WorkspacePath, this);
         windows.Add(form);
         form.SetPlacement(state.Position);
         form.Activated += (_, _) => recent = form;
@@ -92,7 +101,7 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
         {
             // Create the native host for Shell and IPC without showing a taskbar button.
             _ = form.Handle;
-            form.LoadState(args, shell, state, recovered, incoming);
+            form.LoadState(args, mode, state, recovered, incoming);
             return form;
         }
         // Load runs after child handles and DPI metrics are ready, before the
@@ -100,7 +109,7 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
         void Initialize(object? sender, EventArgs e)
         {
             form.Load -= Initialize;
-            form.LoadState(args, shell, state, recovered, incoming);
+            form.LoadState(args, mode, state, recovered, incoming);
         }
         form.Load += Initialize;
         form.Show();
@@ -122,7 +131,7 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
         return Open(state with
         {
             Tabs = [tab], Selected = 0, Split = null, RestoreTabs = true, Position = pos with { X = start.X, Y = start.Y, Maximized = false }
-        }, [], false, false, incoming);
+        }, [], LaunchMode.Open, false, incoming);
     }
 
     internal void BookmarksChanged(ExplorerWindow sender)
@@ -131,7 +140,13 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
             if (window != sender) window.ReloadBookmarks();
     }
 
-    internal bool Receive(string? location, bool inPlace = false)
+    private ExplorerWindow? FindOwner(string location, LaunchMode mode)
+    {
+        var folder = mode == LaunchMode.Select ? Path.GetDirectoryName(location) : location;
+        return folder == null ? null : windows.Find(w => w.HasLocation(folder));
+    }
+
+    internal bool Receive(string? location, LaunchMode mode = LaunchMode.Open)
     {
         var ui = context;
         if (ui == null) return false;
@@ -141,8 +156,8 @@ internal sealed partial class ExplorerSession(string path, bool testing = false)
             {
                 if (exiting) return;
                 var destination = location == null || recent?.Options.ReuseExternal != true
-                    ? recent : windows.Find(w => w.HasLocation(location)) ?? recent;
-                destination?.AcceptLaunch(location, inPlace);
+                    ? recent : FindOwner(location, mode) ?? recent;
+                destination?.AcceptLaunch(location, mode);
             }, null);
             return true;
         }

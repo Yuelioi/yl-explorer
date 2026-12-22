@@ -51,7 +51,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
     private FolderTab? Current => selected >= 0 && selected < tabs.Count ? tabs[selected] : null;
     private ExplorerPane? Active => Current?.Pane;
 
-    public ExplorerWindow(string[] locations, bool smoke, bool shellLaunch, string? workspacePath = null,
+    public ExplorerWindow(string[] locations, bool smoke, LaunchMode mode, string? workspacePath = null,
         ExplorerSession? session = null)
     {
         this.smoke = smoke;
@@ -195,7 +195,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         Shown += (_, _) =>
         {
             if (smoke || session != null) return;
-            Restore(locations, shellLaunch);
+            Restore(locations, mode);
         };
     }
 
@@ -375,13 +375,13 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         return button;
     }
 
-    private void Restore(string[] args, bool shellLaunch)
+    private void Restore(string[] args, LaunchMode mode)
     {
         var (saved, recovered) = workspacePath is null ? (Workspace.Empty, false) : Workspace.Read(workspacePath);
-        LoadState(args, shellLaunch, saved, recovered);
+        LoadState(args, mode, saved, recovered);
     }
 
-    internal void LoadState(string[] args, bool shellLaunch, Workspace saved, bool recovered, FolderTab? incoming = null)
+    internal void LoadState(string[] args, LaunchMode mode, Workspace saved, bool recovered, FolderTab? incoming = null)
     {
         restoreTabs = saved.RestoreTabs;
         SetPreferences(saved.Options ?? Preferences.Default);
@@ -402,7 +402,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         bool restoreSplit = incoming == null && saved.RestoreTabs && saved.Split != null && saved.Tabs.Length > 1;
         void OpenRequestedLocations()
         {
-            foreach (var path in args.Take(Workspace.MaxTabs)) AddExternal(path, !shellLaunch);
+            foreach (var path in args.Take(Workspace.MaxTabs)) AddExternal(path, mode, startup: true);
         }
         startupCreating = true;
         try
@@ -427,24 +427,38 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         if (recovered) status.Text = "已尝试从备份恢复上次的标签和书签。";
     }
 
-    internal void AcceptLaunch(string? path, bool inPlace = false)
+    internal void AcceptLaunch(string? path, LaunchMode mode = LaunchMode.Open)
     {
         if (closing) return;
-        if (path != null) AddExternal(path, expandVariables: false, inPlace);
+        if (path != null) AddExternal(path, mode);
         RestoreWindow();
     }
 
-    private void AddExternal(string path, bool expandVariables, bool inPlace = false)
+    private void AddExternal(string path, LaunchMode mode, bool startup = false)
     {
-        if (Path.IsPathFullyQualified(path) && File.Exists(path))
+        string? reveal = null;
+        if (mode == LaunchMode.Select)
+        {
+            reveal = path;
+            path = Path.GetDirectoryName(path)!;
+        }
+        else if (Path.IsPathFullyQualified(path) && File.Exists(path))
         {
             RevealFile(path, true);
             return;
         }
         int existing = tabs.FindIndex(t => t.SearchQuery == null && Same(t.Location, path));
-        if (Options.ReuseExternal && existing >= 0) Select(existing);
-        else if (inPlace) GoTo(path, false);
-        else OpenTab(path, expandVariables);
+        if (Options.ReuseExternal && existing >= 0)
+        {
+            var tab = tabs[existing];
+            Select(existing);
+            if (reveal == null) return;
+            // Restored tabs may still be waiting for their first native view.
+            if (tab.Pane is null or { Navigating: true }) tab.Reveal = reveal;
+            else RevealChild(tab, reveal);
+        }
+        else if (!startup && mode == LaunchMode.ShellFolder) GoTo(path, false);
+        else OpenTab(path, startup && mode == LaunchMode.Open, reveal: reveal);
     }
 
     private ExplorerPane? OpenTab(string initialLocation, bool expandVariables = true, bool pinned = false,
@@ -1050,9 +1064,9 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         (loaded, recovered) = Workspace.Read(stateFile);
         if (!recovered || loaded.Tabs.Length != 2) throw new InvalidOperationException("The backup was not recovered");
 
-        using var restored = new ExplorerWindow([], true, false, stateFile);
+        using var restored = new ExplorerWindow([], true, LaunchMode.Open, stateFile);
         restored.Show();
-        restored.Restore([], false);
+        restored.Restore([], LaunchMode.Open);
         await ExpectPath(restored.Active!, ExplorerPane.ThisPc);
         if (restored.tabs[0].Pane is not null || restored.favorites.Count != 1)
             throw new InvalidOperationException("Session must restore tabs lazily and keep favorites");
@@ -1065,6 +1079,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         TestWindowFrame();
         await TestCustomIcon(scratch);
         await TestAddressNavigation(scratch);
+        await TestSelectLaunch(scratch);
         await TestPreview(scratch);
         await TestFileWorkflows(scratch);
         await TestPreferences(scratch);

@@ -4,6 +4,44 @@ namespace YLExplorer;
 
 internal sealed partial class ExplorerWindow
 {
+    private static async Task TestSelectLaunch(string scratch)
+    {
+        var parent = Directory.CreateDirectory(Path.Combine(scratch, "定位 测试")).FullName;
+        var folder = Directory.CreateDirectory(Path.Combine(parent, "项目,二")).FullName;
+        var file = Path.Combine(parent, "样例, 1.txt");
+        File.WriteAllText(file, "sample");
+        if (!ShellFolder.TryParseSelect(["/SELECT," + file], out var first) || first != file ||
+            !ShellFolder.TryParseSelect(["/select,", folder + Path.DirectorySeparatorChar], out var second) ||
+            second != folder || ShellFolder.TryParseSelect(["/select,"], out _) ||
+            ShellFolder.TryParseSelect(["/select,", file, folder], out _))
+            throw new InvalidOperationException("Explorer /select parsing failed");
+
+        string state = Path.Combine(scratch, "select.json");
+        (Workspace.Empty with { Tabs = [new(parent, false)], ShowPreview = false }).Save(state);
+        using var session = new ExplorerSession(state, true);
+        session.Start([first], LaunchMode.Select);
+        var window = session.Windows.Single();
+        await ExpectPath(window.Active!, parent);
+        await WaitUntil(() => Same(window.Active?.SelectedFile(), file), "Startup did not select the file");
+        if (!session.Receive(second, LaunchMode.Select))
+            throw new InvalidOperationException("Folder reveal request rejected");
+        await WaitUntil(() => Same(window.Active?.SelectedFolder(), folder), "Did not select the folder in its parent");
+        if (window.TabCount != 1) throw new InvalidOperationException("Reveal duplicated the parent tab");
+        window.AcceptLaunch(folder);
+        await ExpectPath(window.Active!, folder);
+        session.ExitAll();
+
+        var secondary = Workspace.Empty with { Tabs = [new(parent, false)], ShowPreview = false };
+        (secondary with { Tabs = [new(folder, false)], OtherWindows = [secondary.Window()] }).Save(state);
+        using var restored = new ExplorerSession(state, true);
+        restored.Start([first], LaunchMode.Select);
+        var owner = restored.Windows.Single(w => w.HasLocation(parent));
+        await WaitUntil(() => Same(owner.Active?.SelectedFile(), file), "Restored window lost the selection");
+        if (restored.Windows.Count != 2 || restored.Windows.Any(w => w.TabCount != 1))
+            throw new InvalidOperationException("Startup duplicated the parent in another window");
+        restored.ExitAll();
+    }
+
     private void TestWindowFrame()
     {
         // WinForms may keep the last caption command as the default after a tray restore.
@@ -176,7 +214,7 @@ internal sealed partial class ExplorerWindow
         bar.RefreshTabs(items, target);
         if (!bar.Controls.OfType<Button>().Any(b => b.Left == left && b.AccessibleDescription == items[target].Item2))
             throw new InvalidOperationException("Selecting a visible tab moved the tab strip");
-        using var owner = new ExplorerWindow([], true, false);
+        using var owner = new ExplorerWindow([], true, LaunchMode.Open);
         owner.tabs.AddRange(items.Select(t => new FolderTab(t.Item2, false, false)));
         owner.selected = target;
         using var finder = new TabFinder(owner);
@@ -358,7 +396,7 @@ internal sealed partial class ExplorerWindow
         var stateFile = Path.Combine(scratch, "windows.json");
         using (var session = new ExplorerSession(stateFile, true))
         {
-            session.Start([root], false);
+            session.Start([root], LaunchMode.Open);
             var one = session.Windows.Single();
             if (session.HasTray || !one.Visible) throw new InvalidOperationException("Tray enabled by default");
             await ExpectPath(one.Active!, root);
@@ -525,7 +563,7 @@ internal sealed partial class ExplorerWindow
         }
         using (var next = new ExplorerSession(stateFile, true))
         {
-            next.Start([], false);
+            next.Start([], LaunchMode.Open);
             if (!next.HasTray || next.Windows.Count != 2 || next.Windows.Any(w => w.Visible))
                 throw new InvalidOperationException("Startup exposed a hidden window");
             if (!next.Receive(null)) throw new InvalidOperationException("Hidden launch was rejected");
@@ -555,7 +593,7 @@ internal sealed partial class ExplorerWindow
             primary.closeWindow.PerformClick();
             if (next.Windows.Count != 1) throw new InvalidOperationException("Caption did not close normally");
             var original = secondary.Active!;
-            if (!next.Receive(root, inPlace: true)) throw new InvalidOperationException("Folder handoff was unavailable");
+            if (!next.Receive(root, LaunchMode.ShellFolder)) throw new InvalidOperationException("Folder handoff was unavailable");
             await ExpectPath(original, root);
             if (secondary.Active != original || secondary.TabCount != 1)
                 throw new InvalidOperationException("A routed directory created a new tab");
@@ -681,7 +719,7 @@ internal sealed partial class ExplorerWindow
         {
             using (var session = new ExplorerSession(path, true))
             {
-                session.Start([location], false);
+                session.Start([location], LaunchMode.Open);
                 var first = session.Windows.Single();
                 await ExpectPath(first.Active!, location);
                 // A closing owner can release the dialog before the caller leaves its using scope.
@@ -751,7 +789,7 @@ internal sealed partial class ExplorerWindow
                     if (Same(window.navigation.SelectedLocation(), ExplorerPane.ThisPc) || !Same(window.Active?.FolderPath, location))
                         throw new InvalidOperationException("Hidden navigation root reappeared or changed the open folder");
                 }
-                first.AddExternal(location, false);
+                first.AddExternal(location, LaunchMode.Open);
                 if (first.tabs.Count != 2) throw new InvalidOperationException("External duplicates were suppressed");
                 first.Select(0);
                 var right = first.tabs[1];
@@ -795,7 +833,7 @@ internal sealed partial class ExplorerWindow
                 if (first.IsDisposed || first.tabs.Count != 1) throw new InvalidOperationException("Last tab closed the window");
                 await ExpectPath(first.Active!, location);
                 first.SavePreferences(custom with { ReuseExternal = true }, first.ViewChoices with { Restore = false });
-                first.AddExternal(location, false);
+                first.AddExternal(location, LaunchMode.Open);
                 if (first.tabs.Count != 1) throw new InvalidOperationException("External folder was duplicated");
                 using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(4));
                 bool Pending() => !limit.IsCancellationRequested;
@@ -811,7 +849,7 @@ internal sealed partial class ExplorerWindow
             }
             using (var restart = new ExplorerSession(path, true))
             {
-                restart.Start([], false);
+                restart.Start([], LaunchMode.Open);
                 var window = restart.Windows.Single();
                 await ExpectPath(window.Active!, location);
                 if (!window.Options.EnhancedFolderRouting || window.RestoreEnabled ||

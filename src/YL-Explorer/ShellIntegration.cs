@@ -85,12 +85,15 @@ internal sealed class ShellIntegration
             data == item.Data && key.GetValueKind(item.Name) == RegistryValueKind.String;
     }
 
+    internal static bool ValidTarget(string path) => Path.IsPathFullyQualified(path) &&
+        !path.Contains('"') && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+
     private Receipt? Read(Integration action)
     {
         using var key = Registry.CurrentUser.OpenSubKey(prefix + AppKey);
         if (key?.GetValue(action.ToString(), null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not { } value) return null;
         if (value is string text && JsonSerializer.Deserialize<Receipt>(text) is { Program: { Length: > 0 } path, Created: not null } receipt &&
-            Path.IsPathFullyQualified(path) && !path.Contains('"') && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+            ValidTarget(path) &&
             receipt.Created.All(p => Parents(action).Contains(p))) return receipt;
         throw new InvalidDataException("找不到有效的系统设置记录。请检查月离文件管理器的安装位置。");
     }
@@ -106,19 +109,35 @@ internal sealed class ShellIntegration
     private FolderRouting.Status Inspect(Integration action)
     {
         var saved = Read(action);
-        bool enabled = saved != null && string.Equals(saved.Program, exe, StringComparison.OrdinalIgnoreCase) &&
-            Entries(action, saved.Program).All(Matches);
-        bool conflict = saved == null && action switch
+        if (saved != null)
+        {
+            // A working registration belongs to the account, even when a portable copy is running.
+            var missing = Entries(action, saved.Program).Where(item => !Matches(item)).ToArray();
+            bool enabled = missing.Length == 0 && (testing && saved.Program == exe || File.Exists(saved.Program));
+            return new(enabled, true, missing.Any(item => Present(item.Key, item.Name)), saved.Program);
+        }
+        bool conflict = action switch
         {
             Integration.WinE => !SupportedVerb() || Exists(Classes + ExplorerVerb),
             Integration.SignIn => Present(Run, "YL-Explorer"),
             _ => Entries(action, exe).Any(item => Exists(item.Key))
         };
-        return new(enabled, saved != null, conflict);
+        return new(false, false, conflict);
     }
 
     internal FolderRouting.Status Status(Integration action) => action == Integration.Folders
         ? folders.GetStatus() : FolderRouting.Locked(() => Inspect(action));
+
+    // Recheck after the confirmation dialog, under the same lock as the writes.
+    internal void Apply(Integration action, FolderRouting.Status shown) => FolderRouting.Locked(() =>
+    {
+        if (Status(action) != shown)
+            throw new InvalidOperationException("设置已变化，请核对最新状态后重试。");
+        // A foreign registration can only be cleaned of our remnants, never reclaimed.
+        if (shown.Recoverable) Disable(action);
+        if (!shown.Enabled && !shown.Conflicting) Enable(action);
+        return true;
+    });
 
     internal void Enable(Integration action)
     {

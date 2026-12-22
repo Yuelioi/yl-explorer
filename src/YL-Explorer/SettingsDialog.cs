@@ -319,7 +319,7 @@ internal sealed partial class SettingsDialog : Form
             using var thumb = new SolidBrush(on && Enabled ? OnPrimary : Muted);
             g.FillRoundedRectangle(fill, track, radius);
             g.DrawRoundedRectangle(outline, track, radius);
-            int x = CheckState == CheckState.Indeterminate ? left + P(14) : on ? track.Right - P(16) : left + P(4);
+            int x = on ? track.Right - P(16) : left + P(4);
             g.FillEllipse(thumb, x, top + P(4), P(12), P(12));
             const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
             TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, left - P(10), Height - (Detail == null ? 0 : P(22))), Enabled ? Ink : Muted, flags);

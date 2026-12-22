@@ -13,7 +13,7 @@ internal sealed class LaunchPipe : IDisposable
     private static readonly UTF8Encoding Encoding = new(false, true);
     private readonly CancellationTokenSource stop = new();
     private readonly string name;
-    private readonly Mutex? gate;
+    private readonly Mutex gate;
     private bool owner;
     public bool IsPrimary => owner;
 
@@ -34,8 +34,7 @@ internal sealed class LaunchPipe : IDisposable
 
     public LaunchPipe(string? testName = null)
     {
-        if (testName != null) { name = testName; return; }
-        name = SessionName;
+        name = testName ?? SessionName;
         gate = new Mutex(false, @"Local\" + name);
         try { owner = gate.WaitOne(0); }
         catch (AbandonedMutexException) { owner = true; }
@@ -100,6 +99,11 @@ internal sealed class LaunchPipe : IDisposable
     {
         string fixture = "YL-Explorer.Test." + Guid.NewGuid().ToString("N");
         using var pipe = new LaunchPipe(fixture);
+        if (!pipe.IsPrimary || await Task.Run(() =>
+        {
+            using var duplicate = new LaunchPipe(fixture);
+            return duplicate.IsPrimary;
+        })) throw new InvalidOperationException("More than one session owner");
         var expected = Path.GetPathRoot(Environment.SystemDirectory)!;
         var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var routed = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -126,7 +130,7 @@ internal sealed class LaunchPipe : IDisposable
     public void Dispose()
     {
         stop.Cancel(); stop.Dispose();
-        if (owner) { owner = false; gate!.ReleaseMutex(); }
-        gate?.Dispose();
+        if (owner) { owner = false; gate.ReleaseMutex(); }
+        gate.Dispose();
     }
 }

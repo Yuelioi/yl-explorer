@@ -537,6 +537,32 @@ internal sealed partial class ExplorerWindow
             var workspace = new Workspace(Enumerable.Range(0, 24).Select(i =>
                 new SavedTab(Path.Combine(root, "项目 " + i), i == 0)).ToArray(), 17, [new Favorite(root, "项目")],
                 Options: Preferences.Default with { TabSearchRows = 20 });
+            var originalJson = System.Text.Json.JsonSerializer.SerializeToNode(workspace)!.AsObject();
+            originalJson.Remove(nameof(Workspace.FormatVersion));
+            File.WriteAllText(path, originalJson.ToJsonString());
+            var previous = Workspace.Read(path);
+            if (previous.Recovered || previous.State.FormatVersion != 0) throw new InvalidOperationException("Legacy workspace not loaded");
+            previous.State.Save(path);
+            workspace = Workspace.Read(path).State;
+            if (workspace.FormatVersion != Workspace.CurrentFormat || File.ReadAllText(path + ".bak") != originalJson.ToJsonString())
+                throw new InvalidOperationException("Workspace was not upgraded with its original backup");
+            originalJson[nameof(Workspace.FormatVersion)] = Workspace.CurrentFormat + 1;
+            File.WriteAllText(path, originalJson.ToJsonString());
+            try
+            {
+                Workspace.Read(path);
+                throw new InvalidOperationException("A future workspace was replaced with a stale backup");
+            }
+            catch (IOException) { }
+            File.WriteAllText(path, "{");
+            File.WriteAllText(path + ".bak", "{");
+            try
+            {
+                Workspace.Read(path);
+                throw new InvalidOperationException("Unreadable profile treated as first run");
+            }
+            catch (IOException) { }
+            File.Delete(path);
             workspace.Save(path);
             string tools = Directory.CreateDirectory(Path.Combine(original, "commands")).FullName;
             File.WriteAllText(Path.Combine(tools, "test.json.disabled"), "{}");

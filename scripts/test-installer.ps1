@@ -89,6 +89,16 @@ try {
     Set-Content -LiteralPath $keep -Value 'keep'
     $appHash = (Get-FileHash -LiteralPath $exe).Hash
     $uninstallHash = (Get-FileHash -LiteralPath $uninstall).Hash
+    $session = [Threading.Mutex]::new($false, 'Local\YL-Explorer.SetupTest')
+    try {
+        if (!$session.WaitOne(0)) { throw 'Test session is already busy' }
+        try {
+            $blocked = Start-Process -FilePath $Installer -ArgumentList ('/S /D=' + $install) -WindowStyle Hidden -PassThru
+            Wait-ProcessResult $blocked 'Install while a portable session is active' 1
+            Assert-UnchangedInstallation
+        } finally { $session.ReleaseMutex() }
+    } finally { $session.Dispose() }
+    'PASS: an active session blocked the upgrade without changing the installation.'
     if ($Lite) {
         # Only this test process sees an empty .NET root. Never change the machine.
         $emptyRoot = New-Item -ItemType Directory -Path (Join-Path $case 'Empty dotnet root')

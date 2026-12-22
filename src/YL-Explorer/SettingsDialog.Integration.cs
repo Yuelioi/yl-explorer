@@ -2,7 +2,8 @@ namespace YLExplorer;
 
 internal sealed partial class SettingsDialog
 {
-    private readonly Dictionary<Integration, (SettingSwitch Switch, string Detail)> entries = [];
+    private sealed record IntegrationRow(SettingSwitch Switch, string Detail, Label Title, Label Hint, Button Action);
+    private readonly Dictionary<Integration, IntegrationRow> entries = [];
 
     private void IntegrationPage(Action<bool> saveQuicker)
     {
@@ -12,7 +13,12 @@ internal sealed partial class SettingsDialog
             // Windows owns the state. Only a user click may write it, never a refresh.
             check.AutoCheck = false;
             check.Click += (_, _) => ChangeIntegration(kind, title);
-            entries.Add(kind, (check, detail));
+            var row = check.Parent!;
+            var heading = Caption(row, title, 18, 11, row.Width - 140, 23);
+            var hint = Caption(row, "", 18, 35, row.Width - 140, 22, color: Muted);
+            heading.Anchor = hint.Anchor = Across;
+            var action = ActionButton(row, "", row.Width - 106, 18, 88, () => ChangeIntegration(kind, title));
+            entries.Add(kind, new(check, detail, heading, hint, action));
         }
 
         Group("当前 Windows 账户");
@@ -63,7 +69,7 @@ internal sealed partial class SettingsDialog
 
     private void RefreshIntegration()
     {
-        foreach (var (kind, (check, detail)) in entries)
+        foreach (var (kind, (check, detail, title, hint, action)) in entries)
         {
             FolderRouting.Status? status = null;
             string? error = null;
@@ -76,21 +82,23 @@ internal sealed partial class SettingsDialog
                 error = e.Message;
             }
             check.Tag = status;
-            check.Enabled = status?.Conflicting != true;
-            check.CheckState = status switch
+            bool needsAction = status == null || status.NeedsRepair;
+            check.Visible = !needsAction;
+            check.Enabled = status is { Conflicting: false };
+            check.Checked = status?.Enabled == true;
+            title.Visible = hint.Visible = action.Visible = needsAction;
+            action.Text = status == null ? "重试" : status.Conflicting ? "清理" : "修复";
+            action.AccessibleName = action.Text + " · " + check.Text;
+            hint.Text = check.Detail = check.AccessibleDescription = status switch
             {
-                { Enabled: true } => CheckState.Checked,
-                null or { Recoverable: true } => CheckState.Indeterminate,
-                _ => CheckState.Unchecked
-            };
-            check.Detail = check.AccessibleDescription = status switch
-            {
-                null => "无法读取 Windows 设置。点击开关重新检查。",
+                null => "无法读取设置，请检查权限和配置记录后重试。",
+                { NeedsRepair: true, Conflicting: true } => "打开方式已更改。清理残留设置会保留其他应用的更改。",
                 { Conflicting: true } => "系统不支持或已有其他设置。请先检查 Windows 或其他应用的设置。",
-                { Enabled: false, Recoverable: true } => "设置或程序位置已变化。点击开关可恢复原设置。",
+                { NeedsRepair: true } => "程序已移动或设置不完整。修复后将使用当前程序。",
                 _ => detail
             };
-            tips.SetToolTip(check, error);
+            tips.SetToolTip(action, error ?? status?.Program);
+            tips.SetToolTip(check, status?.Program);
             check.Invalidate();
         }
     }
@@ -103,17 +111,23 @@ internal sealed partial class SettingsDialog
     {
         try
         {
-            // A stale or unreadable switch only refreshes on its first click.
             if (entries[kind].Switch.Tag is not FolderRouting.Status shown ||
-                shown.Conflicting || integration.Status(kind) != shown) return;
-            if (shown.Recoverable)
+                integration.Status(kind) != shown) return;
+            if (shown.Enabled)
             {
-                if (!shown.Enabled && MessageBox.Show(this, "设置或程序位置已变化。要撤销本应用之前的设置吗？",
-                    title, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                    return;
-                integration.Disable(kind);
+                integration.Apply(kind, shown);
                 return;
             }
+            if (shown.NeedsRepair)
+            {
+                string message = shown.Conflicting
+                    ? "只清理 YL-Explorer 留下的设置，保留其他应用的更改。要继续吗？"
+                    : $"将使用以下程序重新启用此项。要继续吗？\n\n{Application.ExecutablePath}";
+                if (MessageBox.Show(this, message, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button2) == DialogResult.Yes) integration.Apply(kind, shown);
+                return;
+            }
+            if (shown.Conflicting) return;
             string prompt = kind switch
             {
                 Integration.WinE => "按 Win+E 时，月离文件管理器会打开「常规」中设置的起始位置，无需提前启动。\n点击任务栏的资源管理器图标也可能启动本应用。",
@@ -123,7 +137,7 @@ internal sealed partial class SettingsDialog
             };
             if (MessageBox.Show(this, prompt + "\n\n仅对当前账户生效。可在本页恢复。要启用吗？", title,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
-                integration.Enable(kind);
+                integration.Apply(kind, shown);
         }
         catch (Exception e) when (IntegrationError(e))
         {

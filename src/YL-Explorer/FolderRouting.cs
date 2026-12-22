@@ -10,21 +10,40 @@ internal sealed class FolderRouting(string classesRoot = @"Software\Classes",
     private static readonly string[] Classes = ["Directory", "Drive"];
     private const string Verb = "YL-Explorer.OpenFolder", Label = "Open in YL-Explorer";
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
-    private string Command => $"\"{executable ?? Application.ExecutablePath}\" --shell-folder \"%1\\.\"";
+    private const string Arguments = " --shell-folder \"%1\\.\"";
+    private string ProgramPath => executable ?? Application.ExecutablePath;
+    private string Command => $"\"{ProgramPath}\"" + Arguments;
 
     private sealed record Value(bool Present, string? Kind, string? Data);
     private sealed record Entry(string Class, bool ClassExisted, bool ShellExisted, Value Default);
     private sealed record Journal(int Version, string Command, Entry[] Entries);
-    internal sealed record Status(bool Enabled, bool Recoverable, bool Conflicting);
+    internal sealed record Status(bool Enabled, bool Recoverable, bool Conflicting, string? Program = null)
+    {
+        internal bool NeedsRepair => Recoverable && !Enabled;
+    }
 
     internal Status GetStatus() => Locked(GetStatusCore);
     private Status GetStatusCore()
     {
         var saved = ReadJournal();
-        bool enabled = Classes.All(c => Equal(Read(Shell(c)), Verb) &&
-            Equal(Read(Handler(c) + @"\command"), Command)) && saved?.Command == Command;
-        bool conflict = saved == null && Classes.Any(c => Exists(Handler(c)) || Equal(Read(Shell(c)), Verb));
-        return new Status(enabled, saved != null, conflict);
+        if (saved == null)
+            return new(false, false, Classes.Any(c => Exists(Handler(c)) || Equal(Read(Shell(c)), Verb)));
+
+        string target = saved.Command[1..^(Arguments.Length + 1)];
+        bool intact = true, replaced = false;
+        foreach (string c in Classes)
+        {
+            Inspect(Read(Shell(c)), Verb);
+            Inspect(Read(Handler(c) + @"\command"), saved.Command);
+        }
+        return new(intact && ((test && saved.Command == Command) || File.Exists(target)), true, replaced, target);
+
+        void Inspect(Value value, string expected)
+        {
+            if (Equal(value, expected)) return;
+            intact = false;
+            if (value.Present) replaced = true;
+        }
     }
 
     internal void Enable() => Locked(() =>
@@ -64,7 +83,7 @@ internal sealed class FolderRouting(string classesRoot = @"Software\Classes",
     internal void Disable() => Locked(() => { DisableCore(); return true; });
     internal void DisableIfCurrent() => Locked(() =>
     {
-        if (ReadJournal()?.Command == Command) DisableCore();
+        if (string.Equals(ReadJournal()?.Command, Command, StringComparison.OrdinalIgnoreCase)) DisableCore();
         return true;
     });
     private void DisableCore()
@@ -105,8 +124,10 @@ internal sealed class FolderRouting(string classesRoot = @"Software\Classes",
         if (!raw.Present) return null;
         var j = raw.Kind == "String" && raw.Data is not null ? JsonSerializer.Deserialize<Journal>(raw.Data, JsonOptions) : null;
         if (j is not {Version: 1, Entries.Length: 2} ||
-            !j.Entries.Select(e => e.Class).SequenceEqual(Classes) ||
-            j.Command is null || !j.Command.StartsWith('"') || !j.Command.EndsWith(" --shell-folder \"%1\\.\"", StringComparison.Ordinal) ||
+            !j.Entries.Select(e => e?.Class).SequenceEqual(Classes) ||
+            j.Command is null || j.Command.Length <= Arguments.Length + 2 || !j.Command.StartsWith('"') ||
+            !j.Command.EndsWith("\"" + Arguments, StringComparison.Ordinal) ||
+            !ShellIntegration.ValidTarget(j.Command[1..^(Arguments.Length + 1)]) ||
             j.Entries.Any(e => e.Default is null ||
                 (e.Default.Present && (e.Default.Kind is not ("String" or "ExpandString") || e.Default.Data is null))))
             throw new InvalidDataException("接管备份无效，未覆盖现有设置。");

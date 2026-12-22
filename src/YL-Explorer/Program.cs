@@ -12,6 +12,18 @@ internal static class Program
         // The lite installer starts its staged EXE before replacing an existing install.
         // Reaching Main verifies both shared frameworks without opening a workspace.
         if (args is ["--check-runtime" or "--check-runtime-ui"]) return 0;
+        if (args is ["--check-instance"] or ["--check-instance", "setup-test"])
+        {
+            string name = args.Length == 1 ? LaunchPipe.SessionName : "YL-Explorer.SetupTest";
+            // The installer must not briefly become the primary instance during a launch.
+            try
+            {
+                if (!Mutex.TryOpenExisting(@"Local\" + name, out var running)) return 0;
+                running.Dispose();
+                return 32;
+            }
+            catch (UnauthorizedAccessException) { return 32; }
+        }
         if (args.Length == 1 && args[0] is "--restore-explorer" or "--restore-explorer-if-current")
         {
             try
@@ -29,12 +41,6 @@ internal static class Program
         bool shell = shellFolder;
         string[] locations = smoke || profile ? [] : args;
         using var pipe = smoke ? null : new LaunchPipe();
-        if (profile && !pipe!.IsPrimary)
-        {
-            MessageBox.Show("请先在「文件」菜单中选择「退出所有窗口」，再用配置目录里的快捷方式启动。",
-                "切换配置目录", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return 2;
-        }
         string workspace = Workspace.DefaultPath;
         if (!smoke)
         {
@@ -43,17 +49,31 @@ internal static class Program
                 if (profile)
                 {
                     workspace = ProfileStore.Existing(args[1]);
-                    if (ReferenceEquals(Workspace.Read(workspace).State, Workspace.Empty))
-                        throw new IOException("该目录没有可读取的工作区。请检查配置文件及其备份。");
-                    if (!ProfileStore.User.IsSelected(workspace))
+                    if (!pipe!.IsPrimary && !string.Equals(workspace, ProfileStore.User.Resolve(), StringComparison.OrdinalIgnoreCase))
                     {
-                        if (MessageBox.Show($"将从下列位置恢复标签、书签、外部工具和授权设置，之后启动也会使用此配置。请仅使用自己的配置。\n\n{workspace}",
-                            "使用这份配置？", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK)
-                            return 0;
-                        ProfileStore.User.Select(workspace);
+                        MessageBox.Show("请先在「文件」菜单中选择「退出所有窗口」，再用配置目录里的快捷方式启动。",
+                            "切换配置目录", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return 2;
+                    }
+                    if (pipe.IsPrimary)
+                    {
+                        if (ReferenceEquals(Workspace.Read(workspace).State, Workspace.Empty))
+                            throw new IOException("该目录没有可读取的工作区。请检查配置文件及其备份。");
+                        if (!ProfileStore.User.IsSelected(workspace))
+                        {
+                            if (MessageBox.Show($"将从下列位置恢复标签、书签、外部工具和授权设置，之后启动也会使用此配置。请仅使用自己的配置。\n\n{workspace}",
+                                "使用这份配置？", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK)
+                                return 0;
+                            ProfileStore.User.Select(workspace);
+                        }
                     }
                 }
-                else workspace = ProfileStore.User.Resolve();
+                else if (pipe!.IsPrimary || args is ["--open-home"]) workspace = ProfileStore.User.Resolve();
+                if (args is ["--open-home"])
+                {
+                    locations = [(Workspace.Read(workspace).State.Options ?? Preferences.Default).Home];
+                    shell = true;
+                }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
             {
@@ -63,13 +83,7 @@ internal static class Program
                 return 2;
             }
         }
-        if (args is ["--open-home"])
-        {
-            var home = (Workspace.Read(workspace).State.Options ?? Preferences.Default).Home;
-            locations = [home];
-            shell = true;
-        }
-        else if (shell)
+        if (shellFolder)
         {
             if (args.Length != 2 || !ShellFolder.TryNormalize(args[1], out string folder))
             {

@@ -18,6 +18,9 @@ internal sealed record Workspace(SavedTab[] Tabs, int Selected, Favorite[] Favor
     BookmarkLayout? BookmarkPane = null, TabLayout? TabPane = null)
 {
     public const int MaxTabs = 48, MaxFavorites = 300, MaxWindows = 12;
+    // The existing unversioned workspace is format 0. Stamp only when saved successfully.
+    internal const int CurrentFormat = 1;
+    public int FormatVersion { get; init; }
     public static readonly Workspace Empty = new([], 0, [], CollapseRibbon: true);
 
 #if QUICKER_TEST
@@ -47,13 +50,22 @@ internal sealed record Workspace(SavedTab[] Tabs, int Selected, Favorite[] Favor
 
     public static (Workspace State, bool Recovered) Read(string path)
     {
+        bool found = false;
         foreach (var file in new[] { path, path + ".bak" })
         {
             try
             {
-                if (!File.Exists(file) || new FileInfo(file).Length > 8 * 1024 * 1024) continue;
                 using var input = File.OpenRead(file);
-                var saved = JsonSerializer.Deserialize<Workspace>(input);
+                found = true;
+                if (input.Length > 8 * 1024 * 1024) continue;
+                using var json = JsonDocument.Parse(input);
+                var root = json.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) continue;
+                // Never substitute yesterday's backup for a newer, incompatible profile.
+                if (root.TryGetProperty(nameof(FormatVersion), out var version) &&
+                    (version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int n) || n is < 0 or > CurrentFormat))
+                    throw new UnsupportedFormatException();
+                var saved = root.Deserialize<Workspace>();
                 if (saved?.Tabs is null || saved.Favorites is null) continue;
                 if (saved.Options is { } options && (!options.IsValid() || !KeyMap.Valid(options) ||
                     !Enum.IsDefined(options.NewTab) || !Enum.IsDefined(options.LastTab) ||
@@ -65,10 +77,16 @@ internal sealed record Workspace(SavedTab[] Tabs, int Selected, Favorite[] Favor
                     Favorites = BookmarkTree.Read(saved.Favorites)
                 }, !string.Equals(file, path, StringComparison.Ordinal));
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+            catch (UnsupportedFormatException) { throw; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { found = true; }
         }
-        return (Empty, File.Exists(path));
+        if (found) throw new IOException("无法读取配置及其备份。请检查文件或访问权限，原配置未被覆盖。\n" + path);
+        return (Empty, false);
     }
+
+    private sealed class UnsupportedFormatException() : IOException("当前程序不支持这份配置，请使用更新的 YL-Explorer 打开。");
 
     public void Save(string path)
     {
@@ -78,7 +96,7 @@ internal sealed record Workspace(SavedTab[] Tabs, int Selected, Favorite[] Favor
         {
             using (var stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, this);
+                JsonSerializer.Serialize(stream, this with { FormatVersion = CurrentFormat });
                 if (stream.Length > 8 * 1024 * 1024) throw new IOException("保存内容过大，请减少打开的标签或书签。");
                 stream.Flush(flushToDisk: true);
             }

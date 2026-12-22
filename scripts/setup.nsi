@@ -92,6 +92,26 @@ Var NewUninstaller
 Var OldApp
 Var OldUninstaller
 
+; A portable copy can own the session even when the installed EXE is unlocked.
+!macro CheckSession file failure
+  ClearErrors
+!ifdef TEST_BUILD
+  ExecWait '"${file}" --check-instance setup-test' $0
+!else
+  ExecWait '"${file}" --check-instance' $0
+!endif
+  IfErrors probe_failed
+  ${If} $0 == 32
+    MessageBox MB_ICONSTOP "请先在 YL-Explorer 的「文件」菜单中选择「退出所有窗口」。如果程序已最小化到托盘，请从托盘退出后重试。" /SD IDOK
+    Goto ${failure}
+  ${EndIf}
+  StrCmp $0 0 probe_done
+probe_failed:
+  MessageBox MB_ICONSTOP "无法检查 YL-Explorer 是否正在运行。请检查程序文件和权限后重试。" /SD IDOK
+  Goto ${failure}
+probe_done:
+!macroend
+
 ; The install path alone is insufficient. In particular, Uninstall.exe is a
 ; common name in unrelated products. Check both records before moving a file.
 !macro CheckOwner onConflict
@@ -155,6 +175,7 @@ runtime_checked:
   Goto runtime_error
 runtime_ready:
 !endif
+  !insertmacro CheckSession "$NewApp" session_busy
   GetTempFileName $NewUninstaller "$INSTDIR"
   IfErrors install_error
   WriteUninstaller "$NewUninstaller"
@@ -209,6 +230,10 @@ runtime_error:
   SetErrorLevel 2
   Abort
 !endif
+session_busy:
+  Delete "$NewApp"
+  SetErrorLevel 1
+  Abort
 directory_conflict:
   StrCmp $NewApp "" +2
   Delete "$NewApp"
@@ -246,10 +271,14 @@ unknown_install:
 owner_checked:
   IfFileExists "$INSTDIR\YL-Explorer.exe" check_route restore_failed
 check_route:
+  !insertmacro CheckSession "$INSTDIR\YL-Explorer.exe" un_session_busy
   ClearErrors
   ExecWait '"$INSTDIR\YL-Explorer.exe" --restore-explorer-if-current' $0
   IfErrors restore_failed
   StrCmp $0 0 remove_files restore_failed
+un_session_busy:
+  SetErrorLevel 1
+  Abort
 restore_failed:
 !ifdef LITE
   MessageBox MB_ICONSTOP "无法恢复系统集成设置，卸载已停止。请确认已安装 .NET 10 桌面运行时（x64），再重新安装轻量版并恢复原设置。" /SD IDOK

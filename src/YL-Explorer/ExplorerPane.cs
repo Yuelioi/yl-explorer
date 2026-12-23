@@ -270,7 +270,7 @@ internal sealed partial class ExplorerPane(bool persistView = true) : Panel
     private readonly record struct FolderSettings(uint ViewMode, uint Flags);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int SHParseDisplayName(string name, nint bindingContext, out nint id, uint mask, out uint attributes);
+    internal static extern int SHParseDisplayName(string name, nint bindingContext, out nint id, uint mask, out uint attributes);
     [DllImport("shell32.dll", ExactSpelling = true)]
     private static extern int SHGetNameFromIDList(nint id, uint displayType, out nint name);
 

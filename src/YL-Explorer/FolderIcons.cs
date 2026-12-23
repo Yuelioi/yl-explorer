@@ -18,7 +18,7 @@ internal sealed class FolderIcons : IDisposable
 
     internal Bitmap? Get(string path)
     {
-        if (!IsDrivePath(path)) return null;
+        if (!IsDrivePath(path) && !SystemRoots.Contains(path)) return null;
         if (!cache.TryGetValue(path, out var slot))
         {
             cache.Add(path, slot = new Slot());
@@ -29,6 +29,14 @@ internal sealed class FolderIcons : IDisposable
 
     private static bool IsDrivePath(string path) => path.Length >= 3 && char.IsAsciiLetter(path[0]) &&
         path[1] == ':' && path[2] is '\\' or '/';
+
+    // Only resolve built-in roots. Imported bookmarks may also contain arbitrary
+    // shell extension names or descendants pointing at remote locations.
+    private static readonly HashSet<string> SystemRoots = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ExplorerPane.ThisPc, Preferences.QuickAccess, ShellItems.RecycleBin, ShellItems.Network,
+        ShellItems.Libraries, ShellItems.ControlPanel, ShellItems.ControlPanel + @"\0"
+    };
 
     internal void Refresh(string path)
     {
@@ -78,17 +86,23 @@ internal sealed class FolderIcons : IDisposable
 
     private static Bitmap? Read(string path)
     {
-        // Don't reconnect mapped shares, query virtual locations or extract thumbnails.
+        // Don't reconnect mapped shares or extract thumbnails.
         try
         {
-            if (new DriveInfo(path[..2]).DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Ram)
-                || !Directory.Exists(path)) return null;
+            bool local = IsDrivePath(path);
+            if (local && (new DriveInfo(path[..2]).DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Ram)
+                || !Directory.Exists(path))) return null;
             int hr = CoInitializeEx(0, 0);
+            nint id = 0;
             try
             {
-                const uint icon = 0x100;
-                if (SHGetFileInfo(path, 0, out var info, (uint)Marshal.SizeOf<FileInfo>(), icon) == 0 ||
-                    info.Icon == 0) return null;
+                const uint icon = 0x100, pidl = 0x8, smallIcon = 0x1;
+                if (!local && (ExplorerPane.SHParseDisplayName(ShellItems.ParseLocation(path), 0, out id, 0, out _) < 0 ||
+                    id == 0)) return null;
+                uint size = (uint)Marshal.SizeOf<FileInfo>();
+                var result = local ? SHGetFileInfo(path, 0, out var info, size, icon)
+                    : SHGetFileInfo(id, 0, out info, size, icon | pidl | smallIcon);
+                if (result == 0 || info.Icon == 0) return null;
                 try
                 {
                     using var image = Icon.FromHandle(info.Icon);
@@ -96,7 +110,11 @@ internal sealed class FolderIcons : IDisposable
                 }
                 finally { DestroyIcon(info.Icon); }
             }
-            finally { if (hr >= 0) CoUninitialize(); }
+            finally
+            {
+                Marshal.FreeCoTaskMem(id);
+                if (hr >= 0) CoUninitialize();
+            }
         }
         catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException
             or ExternalException or System.ComponentModel.Win32Exception) { return null; }
@@ -114,6 +132,8 @@ internal sealed class FolderIcons : IDisposable
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern nuint SHGetFileInfo(string path, uint attributes, out FileInfo info, uint size, uint flags);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern nuint SHGetFileInfo(nint id, uint attributes, out FileInfo info, uint size, uint flags);
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(nint icon);
     [DllImport("ole32.dll")]

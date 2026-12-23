@@ -52,7 +52,8 @@ internal sealed partial class BookmarkBar
                 throw new InvalidOperationException("Moving a bookmark to its parent lost its position.");
             string? opened = null;
             string[] group = [];
-            OpenRequested += (path, _) => opened = path;
+            bool newTab = false;
+            OpenRequested += (path, requested) => (opened, newTab) = (path, requested);
             OpenGroupRequested += paths => group = paths;
             bool toggled = false;
             using var menu = new ContextMenuStrip();
@@ -63,8 +64,32 @@ internal sealed partial class BookmarkBar
             var section = book.DropDownItems.OfType<ToolStripMenuItem>().Single(i => i.HasDropDownItems);
             section.DropDownItems[0].PerformClick();
             section.DropDownItems[section.DropDownItems.Count - 1].PerformClick();
-            if (!toggled || opened != scratch || !group.SequenceEqual([scratch, Environment.SystemDirectory]))
+            if (!toggled || opened != scratch || newTab || !group.SequenceEqual([scratch, Environment.SystemDirectory]))
                 throw new InvalidOperationException("The bookmarks menu did not use the current groups");
+            Options = Options with { OpenBookmarksInNewTab = true };
+            section.DropDownItems[0].PerformClick();
+            if (!newTab || opened != scratch)
+                throw new InvalidOperationException("Grouped bookmark ignored the new tab preference");
+            Items[0].PerformClick();
+            if (!newTab || opened != windows)
+                throw new InvalidOperationException("Toolbar bookmark ignored the new tab preference");
+            using (var side = new Sidebar(this, false))
+            {
+                var node = side.RootNode.Nodes[1];
+                opened = null;
+                side.Activate(node);
+                if (opened != null || !node.IsExpanded)
+                    throw new InvalidOperationException("Opening a bookmark group should only expand it");
+                side.Activate(node.Nodes[0]);
+                if (!newTab || opened != scratch)
+                    throw new InvalidOperationException("Sidebar bookmark ignored the new tab preference");
+            }
+            Options = Options with { OpenBookmarksInNewTab = false };
+            Items[0].PerformClick();
+            if (newTab) throw new InvalidOperationException("Disabling the bookmark preference did not take effect");
+            Open(project, true);
+            if (!newTab || opened != scratch)
+                throw new InvalidOperationException("Explicit new tab request was ignored");
             var state = new Workspace([], 0, favorites.ToArray(), ShowBookmarks: false, ShowPreview: false,
                 PreviewWidth: 430, NavigationWidth: 230);
             state.Save(stateFile);

@@ -95,7 +95,9 @@ internal sealed partial class ExplorerWindow
                 System.Text.Encoding.Unicode);
             File.SetAttributes(ini, FileAttributes.Hidden | FileAttributes.System);
             File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
-            using var bar = new BookmarkBar([new(path, "项目"), new(scratch, "普通")]);
+            using var bar = new BookmarkBar([new(path, "项目"), new(scratch, "普通"),
+                new(ExplorerPane.ThisPc.ToLowerInvariant(), "电脑"), new(ShellItems.RecycleBin, "回收站"),
+                new("::{00000000-0000-0000-0000-000000000000}", "未知位置")]);
             using var strip = new TabStrip { Size = new Size(640, 36) };
             strip.RefreshTabs([("旧标签", scratch, false, false)], 0);
             strip.RefreshTabs([("项目", path, true, false)], 0);
@@ -106,6 +108,16 @@ internal sealed partial class ExplorerWindow
                 var expected = Pixels(bar.Items[0].Image);
                 return !expected.SequenceEqual(Pixels(bar.Items[1].Image)) && expected.SequenceEqual(Pixels(button.Image));
             }, "A pinned tab and bookmark did not receive the same custom Shell icon");
+            strip.RefreshTabs([("电脑", ExplorerPane.ThisPc, false, false)], 0);
+            var computer = strip.Controls.OfType<Button>().Single(c => c.Text == "电脑");
+            await WaitUntil(() =>
+            {
+                var pc = Pixels(bar.Items[2].Image);
+                var bin = Pixels(bar.Items[3].Image);
+                var folder = Pixels(bar.Items[4].Image);
+                return pc.Length > 0 && bin.Length > 0 && pc.SequenceEqual(Pixels(computer.Image)) &&
+                    !pc.SequenceEqual(folder) && !bin.SequenceEqual(folder) && !bin.SequenceEqual(pc);
+            }, "System bookmarks did not receive their distinct Shell icons");
         }
         finally
         {
@@ -691,6 +703,7 @@ internal sealed partial class ExplorerWindow
         var custom = Preferences.Default with
         {
             Home = location, NewTab = NewTabLocation.Current, PlaceNext = true, ReuseExternal = false,
+            OpenBookmarksInNewTab = true,
             WheelSwitch = false, LastTab = LastTabAction.ReturnHome, ExpandComputer = false, FollowFolder = false,
             HiddenNavigationItems = NavigationItem.QuickAccess | NavigationItem.Computer | NavigationItem.Network |
                 NavigationItem.DesktopFolders,
@@ -852,7 +865,7 @@ internal sealed partial class ExplorerWindow
                 restart.Start([], LaunchMode.Open);
                 var window = restart.Windows.Single();
                 await ExpectPath(window.Active!, location);
-                if (!window.Options.EnhancedFolderRouting || window.RestoreEnabled ||
+                if (!window.Options.EnhancedFolderRouting || !window.bookmarks.Options.OpenBookmarksInNewTab || window.RestoreEnabled ||
                     window.Options.Theme != BarTheme.Dark || window.Options.TabWidth != 144 ||
                     window.Options.HiddenNavigationItems != custom.HiddenNavigationItems ||
                     window.Options.WheelSwitch || window.Options.Binding(TabAction.New) != (Keys.Control | Keys.J))

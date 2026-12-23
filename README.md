@@ -10,11 +10,11 @@
 
 适用于 **Windows 10 及以上的 x64 系统**。轻量版使用系统的 [.NET 10 桌面运行时](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)，便携程序约 1 MB。
 
-| 0.9.10 下载 | 怎么用 |
+| 0.9.11 下载 | 怎么用 |
 | --- | --- |
-| [安装版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.10/YL-Explorer-0.9.10-win-x64-lite-setup.exe) | 安装到当前账户。完成时可直接启动，以后从开始菜单打开 |
-| [便携版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.10/YL-Explorer-0.9.10-win-x64-lite.exe) | 单文件，下载后双击运行。和安装版共用当前账户的书签和设置 |
-| [SHA256SUMS.txt](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.10/SHA256SUMS.txt) | 两个程序均未签名。请确认下载来源，可用 PowerShell 的 `Get-FileHash` 核对文件 |
+| [安装版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.11/YL-Explorer-0.9.11-win-x64-lite-setup.exe) | 安装到当前账户。完成时可直接启动，以后从开始菜单打开 |
+| [便携版](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.11/YL-Explorer-0.9.11-win-x64-lite.exe) | 单文件，下载后双击运行。和安装版共用当前账户的书签和设置 |
+| [SHA256SUMS.txt](https://github.com/Yuelioi/yl-explorer/releases/download/v0.9.11/SHA256SUMS.txt) | 两个程序均未签名。请确认下载来源，可用 PowerShell 的 `Get-FileHash` 核对文件 |
 
 如果提示缺少运行时，点「前往微软下载」，选择 **.NET 桌面运行时 → Windows x64**。安装后回到提示窗口点「重新检测」。
 
@@ -27,6 +27,8 @@
 1. 用鼠标中键点击文件夹，在新标签打开。按 `Ctrl+D` 可以单独收藏当前目录。
 2. 右键点击书签栏空白处，选「新建分组」，例如「海岸短片」。把标签或已有书签拖到分组上，等分组高亮后松手。
 3. 下次右键点击分组，选择「在标签页中全部打开」。子分组里的目录也会打开，已打开的目录会复用原标签。
+
+单击书签默认在当前标签页打开。想保留当前目录，可以用鼠标中键点击书签，或在「设置 → 收藏夹」开启「在新标签页中打开书签」并保存。
 
 从 0.9.3 起，可在「管理书签」中[导出和导入收藏夹](docs/usage.md#用分组整理书签)。支持 JSON、HTML 和 XBEL XML，保留分组和顺序，导入时跳过已有路径和网页链接。
 

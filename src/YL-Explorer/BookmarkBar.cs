@@ -163,7 +163,7 @@ internal sealed partial class BookmarkBar : ToolStrip
     private void Open(Favorite entry, bool newTab = false)
     {
         if (entry.IsGroup) OpenGroupRequested?.Invoke(entry.Locations());
-        else OpenRequested?.Invoke(entry.Path, newTab || (ModifierKeys & Keys.Control) != 0);
+        else OpenRequested?.Invoke(entry.Path, newTab || Options.OpenBookmarksInNewTab || (ModifierKeys & Keys.Control) != 0);
     }
 
     private ContextMenuStrip CreatePopup()

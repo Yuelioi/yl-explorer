@@ -5,6 +5,10 @@ namespace YLExplorer;
 internal static class ShellItems
 {
     internal const uint FileSystemPath = 0x80058000, ParsingName = 0x80028000;
+    internal const string Libraries = "::{031E4825-7B94-4DC3-B131-E946B44C8DD5}";
+    internal const string Network = "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}";
+    internal const string ControlPanel = "::{26EE0668-A00A-44D7-9371-BEB064C98683}";
+    internal const string RecycleBin = "::{645FF040-5081-101B-9F08-00AA002F954E}";
     internal static string ParseLocation(string path) =>
         path.StartsWith("::{", StringComparison.Ordinal) ? "shell:" + path : path;
 

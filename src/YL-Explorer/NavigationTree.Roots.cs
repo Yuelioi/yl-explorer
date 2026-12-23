@@ -82,11 +82,11 @@ internal sealed partial class NavigationTree
             {
                 ExplorerPane.ThisPc => NavigationItem.Computer,
                 "::{59031A47-3F72-44A7-89C5-5595FE6B30EE}" => NavigationItem.User,
-                "::{031E4825-7B94-4DC3-B131-E946B44C8DD5}" => NavigationItem.Libraries,
-                "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}" => NavigationItem.Network,
-                "::{26EE0668-A00A-44D7-9371-BEB064C98683}" => NavigationItem.ControlPanel,
+                ShellItems.Libraries => NavigationItem.Libraries,
+                ShellItems.Network => NavigationItem.Network,
+                ShellItems.ControlPanel => NavigationItem.ControlPanel,
                 "::{B2B4A4D1-2754-4140-A2EB-9A76D9D7CDC6}" => NavigationItem.Linux,
-                "::{645FF040-5081-101B-9F08-00AA002F954E}" => NavigationItem.RecycleBin,
+                ShellItems.RecycleBin => NavigationItem.RecycleBin,
                 "::{018D5C66-4533-4307-9B53-224DE2ED1FE6}" => NavigationItem.OneDrive,
                 // Synced accounts have individually assigned namespace IDs.
                 _ when excluded.HasFlag(NavigationItem.OneDrive) && item.GetDisplayName(0, out var caption) >= 0 &&

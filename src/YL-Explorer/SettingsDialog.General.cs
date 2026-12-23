@@ -170,6 +170,9 @@ internal sealed partial class SettingsDialog
             if (visible && view.BookmarksOnLeft) showNavigation.Checked = true;
             UpdateBookmarkHint();
         });
+        Toggle("在新标签页中打开书签", options.OpenBookmarksInNewTab,
+            value => options = options with { OpenBookmarksInNewTab = value },
+            "单击书签时保留当前标签页。此设置对所有窗口生效。");
         Group("书签栏位置");
         PreviewOptions("书签栏位置", ["顶部", "左侧"], view.BookmarksOnLeft ? 1 : 0, i =>
         {

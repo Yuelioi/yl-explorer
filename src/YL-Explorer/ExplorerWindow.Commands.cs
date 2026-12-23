@@ -98,10 +98,8 @@ internal sealed partial class ExplorerWindow
                 case FileCommand.MoveTo: case FileCommand.CopyTo:
                     Transfer(pane, command == FileCommand.MoveTo); break;
                 case FileCommand.Delete:
-                    if (MessageBox.Show(this, $"删除选中的 {pane.Count(true)} 个项目？\n部分位置不支持回收站，删除后可能无法还原。",
-                        "删除项目", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
-                        pane.InvokeSelection("delete");
-                    break;
+                    DeleteSelection(pane, permanent: false, confirm: true);
+                    return;
                 case FileCommand.Rename: pane.Rename(); break;
                 case FileCommand.NewFolder:
                     if (pane.Results != null || !Path.IsPathFullyQualified(path))
@@ -157,6 +155,57 @@ internal sealed partial class ExplorerWindow
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or
             ArgumentException or NotSupportedException or Win32Exception)
         { status.Text = e.Message; }
+    }
+
+    private readonly HashSet<ExplorerPane> deleting = [];
+
+    private async void DeleteSelection(ExplorerPane pane, bool permanent, bool confirm)
+    {
+        const string busy = "此标签页正在删除项目，请等本次删除结束后再试。";
+        if (closing || pane.Navigating || pane.FolderPath is not { } path) return;
+        if (!deleting.Add(pane))
+        {
+            status.Text = busy;
+            return;
+        }
+        try
+        {
+            int count = pane.Count(true);
+            if (count == 0) return;
+            Task<bool>? job = null;
+            pane.WithSelection(items =>
+            {
+                if (confirm && MessageBox.Show(this, $"删除选中的 {count} 个项目？\n部分位置不支持回收站，删除后可能无法还原。",
+                    "删除项目", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    return;
+                // Virtual folders (e.g. Recycle Bin) define their own delete verb.
+                if (!Path.IsPathFullyQualified(path))
+                    pane.InvokeSelection("delete");
+                else
+                    job = FileOperations.DeleteAsync(items, permanent);
+            });
+            if (job != null && !await job && !closing)
+                status.Text = "删除已取消或未全部完成，请检查原文件夹。";
+        }
+        // ERROR_CANCELLED and COPYENGINE_E_USER_CANCELLED (No on the permanent-delete prompt).
+        catch (COMException e) when ((uint)e.HResult is 0x800704C7 or 0x80270000)
+        {
+            if (!closing && Active == pane) status.Text = "已取消删除。";
+        }
+        catch (Exception e) when (e is ExternalException or IOException or UnauthorizedAccessException or
+            InvalidOperationException or ArgumentException or NotSupportedException or InvalidCastException)
+        {
+            if (!closing) status.Text = "无法删除所选项目。请检查文件占用和访问权限后重试。";
+        }
+        finally
+        {
+            deleting.Remove(pane);
+            if (!closing && Active == pane)
+            {
+                if (status.Text == busy) status.Text = "";
+                UpdateCommands();
+            }
+        }
     }
 
     private void NewTextDocument(string folder)

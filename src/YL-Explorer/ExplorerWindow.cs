@@ -937,13 +937,24 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         var files = Active;
         bool inView = files != null && files.IsHandleCreated && (m.HWnd == files.Handle || IsChild(files.Handle, m.HWnd));
         // Native inline rename is a real edit control. Its editing shortcuts and Escape belong to it.
-        if (inView && IsEditingName(m.HWnd)) return false;
+        var targetClass = inView ? WindowClass(m.HWnd) : "";
+        if (targetClass.Equals("Edit", StringComparison.OrdinalIgnoreCase) ||
+            targetClass.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase)) return false;
         if (guide != null && key == Keys.Escape && mods == Keys.None && !address.Focused && !find.ContainsFocus)
         {
             EndGuide();
             return true;
         }
         if (HandleShortcut(key | mods)) return true;
+        if (key == Keys.Delete && mods is Keys.None or Keys.Shift &&
+            targetClass is "DirectUIHWND" or "SysListView32" &&
+            files?.FolderPath is { } folder && Path.IsPathFullyQualified(folder))
+        {
+            // Ignore key repeats: after a deletion the Shell can select the next row.
+            if ((m.LParam & (1 << 30)) == 0)
+                DeleteSelection(files, permanent: mods == Keys.Shift, confirm: false);
+            return true;
+        }
         // Ctrl+D must not become a Shell delete when its bookmark binding is removed.
         if (key == Keys.D && mods == Keys.Control && (inView || navigation.ContainsFocus)) return true;
         return inView && files!.TranslateKey(m);
@@ -998,11 +1009,10 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         }
     }
 
-    private static bool IsEditingName(nint window)
+    private static string WindowClass(nint window)
     {
         var name = new System.Text.StringBuilder(64);
-        return GetClassName(window, name, name.Capacity) > 0 && (name.ToString().Equals("Edit",
-            StringComparison.OrdinalIgnoreCase) || name.ToString().StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase));
+        return GetClassName(window, name, name.Capacity) > 0 ? name.ToString() : "";
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]

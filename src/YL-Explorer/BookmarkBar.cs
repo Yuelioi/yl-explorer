@@ -38,6 +38,7 @@ internal sealed partial class BookmarkBar : ToolStrip
         ForeColor = Color.FromArgb(29, 34, 40);
         AccessibleName = "书签栏";
         AllowDrop = true;
+        expandGroup.Tick += (_, _) => ExpandHoveredGroup();
         folder = NavigationButton.FolderImage(ImageScalingSize.Width);
         groupIcon = GroupImage(ImageScalingSize.Width);
         RefreshItems();
@@ -125,17 +126,9 @@ internal sealed partial class BookmarkBar : ToolStrip
                     if (!entry.IsGroup) Open(entry);
                     else
                     {
-                        var parent = button.GetCurrentParent()!;
-                        Point point = parent.PointToScreen(new Point(button.Bounds.Left, button.Bounds.Bottom));
-                        BeginInvoke(() =>
-                        {
-                            if (button.IsDisposed || Tree.Parent(entry) == null) return;
-                            var menu = CreatePopup();
-                            AddGroup(menu.Items, entry, menu);
-                            button.Checked = true;
-                            menu.Closed += (_, _) => { if (!button.IsDisposed) button.Checked = false; };
-                            menu.Show(point);
-                        });
+                        // The overflow menu may be closed by the time the click is dispatched.
+                        var point = button.GetCurrentParent()!.PointToScreen(new Point(button.Bounds.Left, button.Bounds.Bottom));
+                        BeginInvoke(() => ShowGroup(button, entry, point));
                     }
                 };
                 button.MouseUp += (_, e) =>
@@ -166,10 +159,10 @@ internal sealed partial class BookmarkBar : ToolStrip
         else OpenRequested?.Invoke(entry.Path, newTab || Options.OpenBookmarksInNewTab || (ModifierKeys & Keys.Control) != 0);
     }
 
-    private ContextMenuStrip CreatePopup()
+    private ContextMenuStrip CreatePopup(Favorite? group = null)
     {
         popup?.Dispose();
-        popup = new ContextMenuStrip { Font = Font, ShowItemToolTips = true };
+        popup = new ContextMenuStrip { Font = Font, ShowItemToolTips = true, Tag = group };
         return popup;
     }
 
@@ -194,8 +187,29 @@ internal sealed partial class BookmarkBar : ToolStrip
         });
     }
 
-    private void AddGroup(ToolStripItemCollection items, Favorite group, ContextMenuStrip menu)
+    private void ShowGroup(ToolStripButton button, Favorite group, Point point)
     {
+        if (button.IsDisposed || Tree.Parent(group) != Root) return;
+        if (popup is { Visible: true } && popup.Tag == group) return;
+        popup?.Close();
+        var menu = CreatePopup(group);
+        AddGroup(menu, group, menu);
+        button.Checked = true;
+        // A delayed bar tooltip can cover the second menu row and take the
+        // next mouse press, dismissing the popup instead of starting a drag.
+        ShowItemToolTips = false;
+        menu.Closed += (_, _) =>
+        {
+            if (!button.IsDisposed) button.Checked = false;
+            if (!IsDisposed && dragging == null) ShowItemToolTips = true;
+        };
+        menu.Show(this, PointToClient(point));
+    }
+
+    private void AddGroup(ToolStripDropDown list, Favorite group, ContextMenuStrip menu)
+    {
+        if (menu.Tag is Favorite) EnableGroupDrag(list, group);
+        var items = list.Items;
         foreach (var entry in group.Children!) items.Add(BookmarkItem(entry, menu));
         if (group.Children.Count == 0) items.Add(new ToolStripMenuItem("空分组，可拖入书签") { Enabled = false });
         items.Add(new ToolStripSeparator());
@@ -207,13 +221,17 @@ internal sealed partial class BookmarkBar : ToolStrip
     {
         var item = new ToolStripMenuItem(ShortLabel(entry.Name))
         {
-            AccessibleName = entry.Name, ToolTipText = Tooltip(entry)
+            AccessibleName = entry.Name, ToolTipText = Tooltip(entry), Tag = entry
         };
         BindIcon(item, entry);
-        if (entry.IsGroup) AddGroup(item.DropDownItems, entry, menu);
+        if (entry.IsGroup) AddGroup(item.DropDown, entry, menu);
         bool left = true;
-        item.MouseDown += (_, e) => left = e.Button == MouseButtons.Left;
-        item.Click += (_, _) => { if (left && !entry.IsGroup) Open(entry); };
+        item.MouseDown += (_, e) =>
+        {
+            left = e.Button == MouseButtons.Left;
+            if (left && menu.Tag is Favorite) ArmMenuDrag(entry, menu);
+        };
+        item.Click += (_, _) => { if (left && dragging == null && !entry.IsGroup) Open(entry); };
         item.MouseUp += (_, e) =>
         {
             if (e.Button == MouseButtons.Right) { menu.Close(); ShowActions(entry); }
@@ -386,8 +404,7 @@ internal sealed partial class BookmarkBar : ToolStrip
         if (Math.Abs(e.X - pressPoint.X) < size.Width && Math.Abs(e.Y - pressPoint.Y) < size.Height) return;
         var entry = pressed;
         pressed = null;
-        DragBookmark(this, entry);
-        Mark(null);
+        DragFromBar(entry);
     }
 
     private static void DragBookmark(Control source, Favorite entry)
@@ -438,7 +455,11 @@ internal sealed partial class BookmarkBar : ToolStrip
     }
 
     protected override void OnDragEnter(DragEventArgs drgevent) => OnDragOver(drgevent);
-    protected override void OnDragLeave(EventArgs e) => Mark(null);
+    protected override void OnDragLeave(EventArgs e)
+    {
+        Mark(null);
+        HoverGroup(null);
+    }
 
     private DragDropEffects Effect(DragEventArgs e, Favorite target)
     {
@@ -453,14 +474,17 @@ internal sealed partial class BookmarkBar : ToolStrip
 
     protected override void OnDragOver(DragEventArgs e)
     {
-        var hit = Hit(PointToClient(new Point(e.X, e.Y)).X);
+        var point = PointToClient(new Point(e.X, e.Y));
+        var hit = Hit(point.X);
         e.Effect = Effect(e, hit.Parent);
+        HoverGroup(e.Effect == DragDropEffects.Move && hit.Parent != Root ? GetItemAt(point) : null);
         if (e.Effect == DragDropEffects.None) Mark(null);
         else Mark(hit.Parent == Root ? null : hit.Parent, hit.Marker);
     }
 
     protected override void OnDragDrop(DragEventArgs e)
     {
+        HoverGroup(null);
         Mark(null);
         var (target, slot, _) = Hit(PointToClient(new Point(e.X, e.Y)).X);
         DropBookmark(e, target, slot);
@@ -499,6 +523,7 @@ internal sealed partial class BookmarkBar : ToolStrip
     {
         if (disposing)
         {
+            expandGroup.Dispose();
             popup?.Dispose();
             folders.Dispose();
             foreach (var image in pictures.Values) image.Dispose();

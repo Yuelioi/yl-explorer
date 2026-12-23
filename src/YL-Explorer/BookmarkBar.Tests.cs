@@ -50,6 +50,7 @@ internal sealed partial class BookmarkBar
             MoveBookmark(project, work, 0);
             if (work.Children[0] != project || Tree.Parent(project) != work)
                 throw new InvalidOperationException("Moving a bookmark to its parent lost its position.");
+            CheckMenuMoves(work, project, nested, empty);
             string? opened = null;
             string[] group = [];
             bool newTab = false;
@@ -129,6 +130,28 @@ internal sealed partial class BookmarkBar
                 throw new InvalidOperationException("Workspace did not persist the converted tree.");
         }
         finally { File.Delete(stateFile); File.Delete(stateFile + ".bak"); }
+    }
+
+    private void CheckMenuMoves(Favorite work, Favorite project, Favorite nested, Favorite empty)
+    {
+        // Work starts with [project, nested, empty]. Exercise both sides of a
+        // group, the middle, and moving back out of the submenu.
+        var before = MenuTarget(work, 1, 1, 24);
+        var after = MenuTarget(work, 1, 22, 24);
+        var inside = MenuTarget(work, 2, 12, 24);
+        if (before != (work, 1) || after != (work, 2) || inside != (empty, null))
+            throw new InvalidOperationException("Group insertion and nesting targets overlap.");
+        MoveBookmark(project, after.Parent, after.Slot);
+        if (!work.Children!.SequenceEqual([nested, project, empty]))
+            throw new InvalidOperationException("Menu reorder did not account for the source slot.");
+        MoveBookmark(project, inside.Parent, inside.Slot);
+        MoveBookmark(work, empty);
+        if (Tree.Parent(work) != Root || Tree.Parent(project) != empty)
+            throw new InvalidOperationException("A group drop lost its parent or allowed a cycle.");
+        MoveBookmark(project, Root, 0);
+        if (Root.Children![0] != project || empty.Children!.Count != 0)
+            throw new InvalidOperationException("Dragging out of a group did not preserve the empty group.");
+        MoveBookmark(project, work, 0);
     }
 
     private static void CheckGroupPicture(string scratch)

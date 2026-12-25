@@ -183,16 +183,23 @@ internal sealed class PreviewPane : Panel
                 return new("仅预览本地磁盘上没有外部来源标记的文档。");
             return new(Document: true);
         }
-        if (!VisualTypes.Contains(file.Extension)) return new("此格式不支持预览。");
+        if (!SupportsThumbnail(file.Extension)) return new("此格式不支持预览。");
+        return Thumbnail(path, 1600, token) is { } image ? new(Image: image) : new("此文件没有可用的缩略图。可双击文件打开。");
+    }
+
+    internal static bool SupportsThumbnail(string extension) => VisualTypes.Contains(extension);
+
+    internal static Bitmap? Thumbnail(string path, int edge, CancellationToken token)
+    {
         // Ask the Shell for actual content only. Never show an application icon as the file preview.
         const uint thumbnailOnly = 8;
-        Marshal.ThrowExceptionForHR(CreateImageFactory(path, 0, typeof(IShellItemImageFactory).GUID, out var factory));
+        if (CreateImageFactory(path, 0, typeof(IShellItemImageFactory).GUID, out var factory) < 0) return null;
         try
         {
             token.ThrowIfCancellationRequested();
-            if (factory.GetImage(new Size(1600, 1600), thumbnailOnly, out var handle) < 0 || handle == 0)
-                return new("此文件没有可用的缩略图。可双击文件打开。");
-            try { return new(Image: Image.FromHbitmap(handle)); }
+            if (factory.GetImage(new Size(edge, edge), thumbnailOnly, out var handle) < 0 || handle == 0)
+                return null;
+            try { return Image.FromHbitmap(handle); }
             finally { DeleteObject(handle); }
         }
         finally { Marshal.ReleaseComObject(factory); }

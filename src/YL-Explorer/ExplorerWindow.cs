@@ -939,7 +939,14 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         // Native inline rename is a real edit control. Its editing shortcuts and Escape belong to it.
         var targetClass = inView ? WindowClass(m.HWnd) : "";
         if (targetClass.Equals("Edit", StringComparison.OrdinalIgnoreCase) ||
-            targetClass.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase)) return false;
+            targetClass.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase))
+        {
+            // WinForms still sees the last managed button as the dialog default.
+            // Dispatch these keys to the native rename editor before dialog preprocessing.
+            if (m.Msg != 0x100 || key is not (Keys.Enter or Keys.Escape)) return false;
+            SendMessageW(m.HWnd, m.Msg, m.WParam, m.LParam);
+            return true;
+        }
         if (guide != null && key == Keys.Escape && mods == Keys.None && !address.Focused && !find.ContainsFocus)
         {
             EndGuide();
@@ -1018,6 +1025,9 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(nint window, System.Text.StringBuilder name, int length);
 
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint SendMessageW(nint window, int message, nint wParam, nint lParam);
+
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsChild(nint parent, nint window);
@@ -1090,6 +1100,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         await TestCustomIcon(scratch);
         await TestAddressNavigation(scratch);
         await TestSelectLaunch(scratch);
+        await TestRename(scratch);
         await TestPreview(scratch);
         await TestFileWorkflows(scratch);
         await TestPreferences(scratch);

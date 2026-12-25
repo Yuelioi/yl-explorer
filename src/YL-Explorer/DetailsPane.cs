@@ -17,21 +17,33 @@ internal sealed class DetailsPane : Panel
         BorderStyle = BorderStyle.None, AccessibleName = "项目详细信息", ScrollBars = RichTextBoxScrollBars.Vertical
     };
     private readonly Panel inset = new() { Dock = DockStyle.Fill, Padding = new Padding(14, 12, 14, 8) };
-    private int version;
+    private readonly PictureBox thumbnail = new()
+    {
+        Dock = DockStyle.Top, Visible = false, SizeMode = PictureBoxSizeMode.Zoom,
+        AccessibleName = "文件缩略图", TabStop = false
+    };
+    private CancellationTokenSource? pending;
+    private sealed record Report(string Name, List<FileProperties.Field> Fields, Bitmap? Image = null);
+    private Report? displayed;
+    internal string DisplayedText => body.Text;
+    internal bool HasThumbnail => thumbnail.Image != null;
 
     internal void ApplyTheme()
     {
         BackColor = body.BackColor = AppTheme.Paper;
-        title.BackColor = AppTheme.Surface;
+        thumbnail.BackColor = title.BackColor = AppTheme.Surface;
         ForeColor = body.ForeColor = AppTheme.Ink;
+        AppTheme.StyleExplorerControl(body);
+        if (displayed != null) FormatReport(displayed);
     }
 
     internal DetailsPane()
     {
-        BackColor = Color.White;
-        ForeColor = Color.FromArgb(36, 54, 76);
         inset.Controls.Add(body);
-        Controls.AddRange([inset, title]);
+        body.HandleCreated += (_, _) => AppTheme.StyleExplorerControl(body);
+        Controls.AddRange([inset, thumbnail, title]);
+        Resize += (_, _) => SizeThumbnail();
+        ApplyTheme();
     }
 
     internal void ApplyDisplayMetrics(int dpi)
@@ -40,58 +52,126 @@ internal sealed class DetailsPane : Panel
         title.Height = Px(32);
         title.Padding = new Padding(Px(10), 0, Px(8), 0);
         inset.Padding = new Padding(Px(14), Px(12), Px(14), Px(8));
+        thumbnail.Padding = new Padding(Px(10), Px(4), Px(10), Px(10));
+        SizeThumbnail();
     }
 
-    internal void Reset() { ++version; body.Clear(); }
+    private void SizeThumbnail() => thumbnail.Height = Math.Min(LogicalToDeviceUnits(148), ClientSize.Height / 3);
+
+    internal void Reset()
+    {
+        pending?.Cancel();
+        pending = null;
+        displayed = null;
+        var previous = thumbnail.Image;
+        thumbnail.Image = null;
+        thumbnail.Hide();
+        previous?.Dispose();
+        if (body.IsHandleCreated) body.Clear();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && !IsDisposed) Reset();
+        base.Dispose(disposing);
+    }
 
     internal async void Display(ExplorerPane? pane)
     {
-        if (pane?.FolderPath == null) return;
-        int token = ++version;
-        int count = pane.Count(true);
+        if (pane?.FolderPath is not { } folder) return;
+        using var request = new CancellationTokenSource();
+        pending = request;
+        var token = request.Token;
         try
         {
-            if (count == 0 && !Path.IsPathFullyQualified(pane.FolderPath))
+            // Wait for keyboard navigation and drag selection to settle before querying Shell.
+            await Task.Delay(120, token);
+            if (token.IsCancellationRequested || pane.IsDisposed) return;
+            int count = pane.Count(true);
+            if (count == 0 && !Path.IsPathFullyQualified(folder))
             { body.Text = pane.DisplayName + "\n\n选择项目以查看详细信息。"; return; }
             if (count > 1024) { body.Text = $"已选中 {count:N0} 个项目"; return; }
-            string[] paths = count == 0 ? [pane.FolderPath] : pane.SelectionPaths();
-            var result = await Task.Run(() => Describe(paths, () => token != Volatile.Read(ref version)));
-            if (!IsDisposed && version == token) body.Text = result;
+            string[] paths = count == 0 ? [folder] : pane.SelectionPaths();
+            var result = await Task.Run(() => Describe(paths, token), token);
+            if (token.IsCancellationRequested || IsDisposed) { result.Image?.Dispose(); return; }
+            displayed = result;
+            thumbnail.Image = result.Image;
+            thumbnail.Visible = result.Image != null;
+            FormatReport(result);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ExternalException or
             InvalidOperationException or NotSupportedException or ArgumentException)
         {
-            if (!IsDisposed && version == token) body.Text = "无法读取项目详细信息。请检查位置和访问权限。";
+            if (!IsDisposed && !token.IsCancellationRequested) body.Text = "无法读取项目详细信息。请检查位置和访问权限。";
         }
+        finally { if (pending == request) pending = null; }
     }
 
-    private static string Describe(string[] paths, Func<bool> cancelled)
+    private void FormatReport(Report report)
     {
+        static string ColorEntry(Color c) => $@"\red{c.R}\green{c.G}\blue{c.B};";
+        var rtf = new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Microsoft YaHei UI;}}{\colortbl ;")
+            .Append(ColorEntry(AppTheme.Ink)).Append(ColorEntry(AppTheme.Muted)).Append(ColorEntry(AppTheme.Accent))
+            .Append(@"}\f0\cf1\b\fs22 ");
+        TextPreview.AppendEscaped(rtf, report.Name);
+        string? section = null;
+        foreach (var field in report.Fields)
+        {
+            if (section != field.Section)
+            {
+                section = field.Section;
+                rtf.Append(@"\par\pard\sb120\sa45\cf3\b\fs19 ");
+                TextPreview.AppendEscaped(rtf, section);
+            }
+            rtf.Append(@"\par\pard\sa45\li1260\fi-1260\tx1260\b0\fs18\cf2 ");
+            TextPreview.AppendEscaped(rtf, field.Label);
+            rtf.Append(@"\tab\cf1 ");
+            TextPreview.AppendEscaped(rtf, field.Value);
+        }
+        body.Rtf = rtf.Append('}').ToString();
+        body.Select(0, 0);
+        body.ScrollToCaret();
+    }
+
+    private static Report Describe(string[] paths, CancellationToken token)
+    {
+        List<FileProperties.Field> fields = [];
         if (paths.Length == 1)
         {
             var info = new FileInfo(paths[0]);
-            bool directory = (File.GetAttributes(info.FullName) & FileAttributes.Directory) != 0;
-            var message = new StringBuilder(info.Name).AppendLine().AppendLine();
-            message.AppendLine(directory ? "文件夹" : string.IsNullOrEmpty(info.Extension) ? "文件" : info.Extension.ToUpperInvariant() + " 文件");
-            if (!directory) message.AppendLine(ReadableSize(info.Length));
-            message.AppendLine().AppendLine("位置").AppendLine(info.DirectoryName ?? info.FullName);
-            message.AppendLine().AppendLine("修改时间").AppendLine(info.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss"));
-            message.AppendLine().AppendLine("创建时间").AppendLine(info.CreationTime.ToString("yyyy-MM-dd HH:mm:ss"));
-            if ((info.Attributes & FileAttributes.ReadOnly) != 0) message.AppendLine().AppendLine("只读");
-            if ((info.Attributes & FileAttributes.Hidden) != 0) message.AppendLine().AppendLine("隐藏");
-            return message.ToString();
+            var attributes = File.GetAttributes(info.FullName);
+            bool directory = attributes.HasFlag(FileAttributes.Directory);
+            const FileAttributes remote = FileAttributes.Offline | FileAttributes.ReparsePoint | (FileAttributes)0x400000;
+            bool local = !directory && (attributes & remote) == 0 && !info.FullName.StartsWith(@"\\", StringComparison.Ordinal) &&
+                new DriveInfo(info.Directory!.Root.FullName).DriveType is DriveType.Fixed or DriveType.Removable;
+            if (local) FileProperties.Read(info.FullName, fields, token);
+            fields.Add(new("常规", "类型", directory ? "文件夹" : info.Extension.Length == 0 ? "文件" :
+                info.Extension[1..].ToUpperInvariant() + " 文件"));
+            if (!directory) fields.Add(new("常规", "大小", ReadableSize(info.Length)));
+            fields.Add(new("常规", "位置", info.DirectoryName ?? info.FullName));
+            fields.Add(new("常规", "修改时间", info.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")));
+            fields.Add(new("常规", "创建时间", info.CreationTime.ToString("yyyy-MM-dd HH:mm:ss")));
+            if (attributes.HasFlag(FileAttributes.ReadOnly)) fields.Add(new("常规", "只读", "是"));
+            if (attributes.HasFlag(FileAttributes.Hidden)) fields.Add(new("常规", "隐藏", "是"));
+            token.ThrowIfCancellationRequested();
+            return new(info.Name, fields, local && PreviewPane.SupportsThumbnail(info.Extension)
+                ? PreviewPane.Thumbnail(info.FullName, 512, token) : null);
         }
         int files = 0;
         long size = 0;
         foreach (var path in paths)
         {
-            if (cancelled()) return "";
+            token.ThrowIfCancellationRequested();
             if ((File.GetAttributes(path) & FileAttributes.Directory) != 0) continue;
             files++;
             size += new FileInfo(path).Length;
         }
-        return $"已选中 {paths.Length:N0} 个项目\n\n{files:N0} 个文件\n{paths.Length - files:N0} 个文件夹\n\n" +
-            $"文件大小合计\n{ReadableSize(size)}" + (files < paths.Length ? "\n\n未统计子文件夹内的文件。" : "");
+        fields.Add(new("选中项目", "文件", $"{files:N0} 个"));
+        fields.Add(new("选中项目", "文件夹", $"{paths.Length - files:N0} 个"));
+        fields.Add(new("选中项目", "文件合计", ReadableSize(size)));
+        if (files < paths.Length) fields.Add(new("选中项目", "统计范围", "不含子文件夹内的文件"));
+        return new($"已选中 {paths.Length:N0} 个项目", fields);
     }
 
     private static string ReadableSize(long bytes)

@@ -71,40 +71,41 @@ internal sealed partial class TextPreview : UserControl
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex Tokens();
 
+    internal static void AppendEscaped(StringBuilder rtf, ReadOnlySpan<char> span)
+    {
+        foreach (char c in span)
+        {
+            switch (c)
+            {
+                case '\n': rtf.Append(@"\par "); break;
+                case '\r': break;
+                case '\t': rtf.Append(@"\tab "); break;
+                case '\\': case '{': case '}': rtf.Append('\\').Append(c); break;
+                case > '~': rtf.Append(@"\u").Append(unchecked((short)c)).Append('?'); break;
+                case >= ' ': rtf.Append(c); break;
+            }
+        }
+    }
+
     internal static string Format(string text, bool highlight, CancellationToken token)
     {
         var rtf = new StringBuilder(AppTheme.Dark
             ? @"{\rtf1\ansi\deff0{\fonttbl{\f0 Consolas;}}{\colortbl ;\red230\green234\blue240;\red120\green190\blue255;\red134\green210\blue159;\red247\green164\blue139;}\f0\fs21\cf1 "
             : @"{\rtf1\ansi\deff0{\fonttbl{\f0 Consolas;}}{\colortbl ;\red32\green46\blue64;\red16\green83\blue187;\red27\green128\blue76;\red167\green57\blue43;}\f0\fs21\cf1 ");
-        void Append(ReadOnlySpan<char> span)
-        {
-            foreach (char c in span)
-            {
-                switch (c)
-                {
-                    case '\n': rtf.Append(@"\par "); break;
-                    case '\r': break;
-                    case '\t': rtf.Append(@"\tab "); break;
-                    case '\\': case '{': case '}': rtf.Append('\\').Append(c); break;
-                    case > '~': rtf.Append(@"\u").Append(unchecked((short)c)).Append('?'); break;
-                    case >= ' ': rtf.Append(c); break;
-                }
-            }
-        }
         int cursor = 0;
         if (highlight)
         {
             foreach (var match in Tokens().EnumerateMatches(text))
             {
                 token.ThrowIfCancellationRequested();
-                Append(text.AsSpan(cursor, match.Index - cursor));
+                AppendEscaped(rtf, text.AsSpan(cursor, match.Index - cursor));
                 rtf.Append(text[match.Index] switch { '/' => @"\cf3 ", '"' or '\'' => @"\cf4 ", _ => @"\cf2 " });
-                Append(text.AsSpan(match.Index, match.Length));
+                AppendEscaped(rtf, text.AsSpan(match.Index, match.Length));
                 rtf.Append(@"\cf1 ");
                 cursor = match.Index + match.Length;
             }
         }
-        Append(text.AsSpan(cursor));
+        AppendEscaped(rtf, text.AsSpan(cursor));
         return rtf.Append('}').ToString();
     }
 }

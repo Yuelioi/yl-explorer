@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 
 namespace YLExplorer;
 
@@ -885,12 +886,52 @@ internal sealed partial class ExplorerWindow
         finally { File.Delete(path); File.Delete(path + ".bak"); }
     }
 
+    private static class RenameInput
+    {
+        [DllImport("user32.dll")] internal static extern nint GetFocus();
+        [DllImport("user32.dll", ExactSpelling = true)] internal static extern bool SetWindowTextW(nint window,
+            [MarshalAs(UnmanagedType.LPWStr)] string text);
+        [DllImport("user32.dll", ExactSpelling = true)] internal static extern bool PostMessageW(nint window,
+            int message, nint key, nint data);
+    }
+
+    private async Task TestRename(string scratch)
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(scratch, "rename")).FullName;
+        string original = Path.Combine(folder, "未命名"), renamed = Path.Combine(folder, "文件甲");
+        File.WriteAllText(original, "rename test");
+        var pane = OpenTab(folder, false)!;
+        await ExpectPath(pane, folder);
+        await WaitUntil(() => SelectFileInView(original), "Could not select rename fixture");
+        // Simulate the managed default button remaining selected behind a native editor.
+        strip.Controls.OfType<TitleBarButton>().First().Select();
+        foreach (var key in new[] { Keys.Escape, Keys.Enter })
+        {
+            pane.Rename();
+            nint editor = 0;
+            await WaitUntil(() => IsChild(pane.Handle, editor = RenameInput.GetFocus()) &&
+                WindowClass(editor).Equals("Edit", StringComparison.OrdinalIgnoreCase), "Rename editor missing");
+            if (!RenameInput.SetWindowTextW(editor, Path.GetFileName(renamed)) ||
+                !RenameInput.PostMessageW(editor, 0x100, (nint)key, 1))
+                throw new InvalidOperationException("Cannot send rename input");
+            await WaitUntil(() => RenameInput.GetFocus() != editor, "Rename key did not end editing");
+            if (popup?.Visible == true || !IsChild(pane.Handle, RenameInput.GetFocus()))
+                throw new InvalidOperationException("Rename sent keyboard focus outside the file view");
+            if (key == Keys.Escape && (!File.Exists(original) || File.Exists(renamed)))
+                throw new InvalidOperationException("Escape committed a rename");
+        }
+        await WaitUntil(() => !File.Exists(original) && File.Exists(renamed), "Enter did not commit the rename");
+        CloseTab();
+        File.Delete(renamed);
+        Directory.Delete(folder);
+    }
+
     private async Task TestPreview(string scratch)
     {
         string source = Path.Combine(scratch, "预览 test.cs"), image = Path.Combine(scratch, "picture.jpg");
         const string sample = "class Test { string title = \"中文 📁\"; }";
         File.WriteAllText(source, sample);
-        using (var bitmap = new Bitmap(50, 50))
+        using (var bitmap = new Bitmap(127, 83))
             bitmap.Save(image, System.Drawing.Imaging.ImageFormat.Jpeg);
         try
         {
@@ -911,6 +952,15 @@ internal sealed partial class ExplorerWindow
             await WaitUntil(() => preview.CurrentPath == source && preview.DisplayedText.Contains(sample), "Preview did not reopen");
             await WaitUntil(() => SelectFileInView(image), "Shell did not select the image");
             await WaitUntil(() => preview.HasPicture && preview.CurrentPath == image, "Image did not render");
+            ToggleDetails();
+            await WaitUntil(() => details.HasThumbnail && details.DisplayedText.Contains("127") &&
+                details.DisplayedText.Contains("83"), "Image dimensions or thumbnail missing");
+            await WaitUntil(() => SelectFileInView(source), "Could not switch details to a text file");
+            await WaitUntil(() => details.DisplayedText.Contains(Path.GetFileName(source)) && !details.HasThumbnail,
+                "Details retained a previous image");
+            TogglePreview();
+            await WaitUntil(() => SelectFileInView(image), "Could not restore image selection");
+            await WaitUntil(() => preview.HasPicture && preview.CurrentPath == image, "Image did not reopen");
             Select(0);
             if (preview.HasPicture || preview.CurrentPath != null) throw new InvalidOperationException("Preview leaked between tabs");
             Select(tabs.Count - 1);

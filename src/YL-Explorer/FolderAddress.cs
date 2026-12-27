@@ -14,7 +14,7 @@ internal sealed class FolderAddress : Panel
     private Bitmap folder;
     private ContextMenuStrip? menu;
     private string location = "", label = "";
-    private bool editing, rendering;
+    private bool editing, rendering, deferTrail;
     private (int First, int Height, int Width, int Dpi)? shown;
     private int[]? widths;
 
@@ -51,14 +51,24 @@ internal sealed class FolderAddress : Panel
     {
         trail.BackColor = editor.BackColor = BackColor = AppTheme.Paper;
         editor.ForeColor = AppTheme.Ink;
-        shown = null;
-        if (IsHandleCreated) Render();
+        // Changing the palette doesn't change the buttons or their targets.
+        foreach (Control item in trail.Controls)
+        {
+            item.BackColor = AppTheme.Paper;
+            item.ForeColor = item.Tag is true ? AppTheme.Muted : AppTheme.Ink;
+        }
         Invalidate();
     }
 
     internal void SetPath(string path, string displayName)
     {
-        if (location == path && label == displayName) { EndEdit(); return; }
+        // Volume labels can arrive after navigation. Only virtual locations
+        // use their display name to build the trail or the editable address.
+        if (location == path && (label == displayName || Path.IsPathFullyQualified(path)))
+        {
+            EndEdit();
+            return;
+        }
         location = path;
         label = displayName;
         crumbs.Clear();
@@ -169,9 +179,16 @@ internal sealed class FolderAddress : Panel
         Render();
     }
 
+    internal void DeferTrail(bool defer)
+    {
+        deferTrail = defer;
+        if (!defer) Render();
+    }
+
     private void Render()
     {
-        if (rendering || !IsHandleCreated || IsDisposed || Disposing || trail.Width < 2 || trail.Height < 2) return;
+        if (deferTrail || rendering || !IsHandleCreated || IsDisposed || Disposing ||
+            trail.Width < 2 || trail.Height < 2) return;
         const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         widths ??= crumbs.Select(c => Math.Clamp(TextRenderer.MeasureText(c.Label, Font,
             Size.Empty, flags).Width + Px(6), Px(16), Px(196))).ToArray();
@@ -201,6 +218,7 @@ internal sealed class FolderAddress : Panel
                 var button = new NavigationButton(text, tip, arrowButton ? 9 : 0)
                 {
                     Bounds = new Rectangle(x, 0, width, trail.Height),
+                    Tag = arrowButton,
                     ForeColor = arrowButton ? AppTheme.Muted : AppTheme.Ink
                 };
                 button.Click += (_, _) => run(button, ModifierKeys.HasFlag(Keys.Control));

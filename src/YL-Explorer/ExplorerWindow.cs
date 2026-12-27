@@ -418,6 +418,7 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         }
         finally { startupCreating = false; }
         started = true;
+        using var update = new SplitUpdate(this);
         Select(Math.Max(0, selected));
         if (restoreSplit)
         {
@@ -1085,8 +1086,18 @@ internal sealed partial class ExplorerWindow : Form, IMessageFilter
         if (!recovered || loaded.Tabs.Length != 2) throw new InvalidOperationException("The backup was not recovered");
 
         using var restored = new ExplorerWindow([], true, LaunchMode.Open, stateFile);
+        // Checking the final colours misses a white toolbar shown for just a few frames.
+        bool tabsPainted = false, ribbonPainted = false, addressPainted = false;
+        bool? firstFrameReady = null;
+        restored.strip.Paint += (_, _) => tabsPainted = true;
+        restored.ribbon.Paint += (_, _) => ribbonPainted = true;
+        restored.primaryBar.PathBox.Paint += (_, _) => addressPainted = true;
+        restored.Shown += (_, _) => firstFrameReady = tabsPainted && ribbonPainted && addressPainted;
         restored.Show();
         restored.Restore([], LaunchMode.Open);
+        await WaitUntil(() => firstFrameReady.HasValue, "Restored window did not appear");
+        if (firstFrameReady != true)
+            throw new InvalidOperationException("Restored window appeared before its toolbars were painted");
         await ExpectPath(restored.Active!, ExplorerPane.ThisPc);
         if (restored.tabs[0].Pane is not null || restored.favorites.Count != 1)
             throw new InvalidOperationException("Session must restore tabs lazily and keep favorites");

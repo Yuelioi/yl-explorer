@@ -14,10 +14,34 @@ internal sealed partial class ExplorerWindow
     private readonly TitleBarButton minimize = new(), maximize = new(), closeWindow = new();
     private readonly Font captionFont = new("Segoe MDL2 Assets", 8f);
     private bool restoringFrame;
+    private bool firstFramePainted;
     private FormWindowState lastVisibleState;
     private TabLayout tabLayout = new();
     private static readonly Color CaptionHover = Color.FromArgb(200, 207, 215);
     private const int HitClient = 1, HitCaption = 2, HitMaxButton = 9;
+
+    // The tab strip, ribbon and address controls have separate HWNDs. Present
+    // their initial paints together so the unpainted white rectangles never show.
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var parameters = base.CreateParams;
+            const int WS_EX_COMPOSITED = 0x02000000;
+            if (!firstFramePainted) parameters.ExStyle |= WS_EX_COMPOSITED;
+            return parameters;
+        }
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        // Flush pending paint messages only. Don't keep compositing the
+        // entire window when the native file list scrolls.
+        Update();
+        firstFramePainted = true;
+        UpdateStyles();
+        base.OnShown(e);
+    }
 
     private void InitializeFrame()
     {

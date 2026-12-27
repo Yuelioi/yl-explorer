@@ -102,6 +102,7 @@ internal sealed partial class ExplorerWindow
     private sealed class SplitUpdate : IDisposable
     {
         private readonly ExplorerWindow owner;
+        private readonly bool holdFrame;
 
         [DllImport("user32.dll")]
         private static extern nint SendMessage(nint hwnd, uint msg, nint wParam, nint lParam);
@@ -113,16 +114,35 @@ internal sealed partial class ExplorerWindow
         {
             owner = window;
             owner.updatingSplit = true;
+            // During restore the first frame is already buffered. In both cases
+            // build the breadcrumb buttons only once, at the final pane widths.
+            owner.primaryBar.PathBox.DeferTrail(true);
+            owner.secondaryBar.PathBox.DeferTrail(true);
+            holdFrame = owner.firstFramePainted;
+            if (!holdFrame) return;
             SendMessage(owner.layout.Handle, SetRedraw, 0, 0);
             SendMessage(owner.strip.Handle, SetRedraw, 0, 0);
         }
 
         public void Dispose()
         {
+            try
+            {
+                owner.primaryBar.PathBox.DeferTrail(false);
+                owner.secondaryBar.PathBox.DeferTrail(false);
+            }
+            finally
+            {
+                owner.updatingSplit = false;
+                if (holdFrame) ResumeDrawing();
+            }
+        }
+
+        private void ResumeDrawing()
+        {
             // A change of tab can also dispose a window. Never recreate handles on exit.
             if (owner.strip.IsHandleCreated) SendMessage(owner.strip.Handle, SetRedraw, 1, 0);
             if (owner.layout.IsHandleCreated) SendMessage(owner.layout.Handle, SetRedraw, 1, 0);
-            owner.updatingSplit = false;
             const uint invalidate = 1, erase = 4, allChildren = 128, updateNow = 256, frame = 1024;
             if (owner.IsHandleCreated && !owner.closing)
                 RedrawWindow(owner.Handle, 0, 0, invalidate | erase | allChildren | updateNow | frame);

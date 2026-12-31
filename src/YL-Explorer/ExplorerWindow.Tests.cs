@@ -926,8 +926,28 @@ internal sealed partial class ExplorerWindow
         Directory.Delete(folder);
     }
 
+    private static void TestDetailSources()
+    {
+        // Exercise both routes without requiring a network connection during package tests.
+        var share = DetailsPane.ContentDrive(@"\\server\share\photo.jpg");
+        if (share != DriveType.Network || !DetailsPane.CanReadContent(share, FileAttributes.ReadOnly, ".JPG") ||
+            !DetailsPane.CanReadContent(DriveType.Network, FileAttributes.Archive, ".mp4"))
+            throw new InvalidOperationException("Shared or mapped media was excluded from file details");
+        if (DetailsPane.CanReadContent(DriveType.Network, FileAttributes.Normal, ".docx") ||
+            DetailsPane.CanReadContent(DetailsPane.ContentDrive(@"\\.\device"), FileAttributes.Normal, ".jpg") ||
+            !DetailsPane.CanReadContent(DriveType.Fixed, FileAttributes.Normal, ".docx") ||
+            !DetailsPane.CanReadContent(DriveType.Removable, FileAttributes.Normal, ".mp3"))
+            throw new InvalidOperationException("Unexpected file details source");
+        foreach (var flag in new[] { FileAttributes.Offline, FileAttributes.ReparsePoint,
+                     FileAttributes.Directory, (FileAttributes)0x400000 })
+            if (DetailsPane.CanReadContent(DriveType.Network, flag | FileAttributes.Archive, ".jpg") ||
+                DetailsPane.CanReadContent(DriveType.Fixed, flag, ".mp4"))
+                throw new InvalidOperationException("Directory or placeholder requested file content");
+    }
+
     private async Task TestPreview(string scratch)
     {
+        TestDetailSources();
         string source = Path.Combine(scratch, "预览 test.cs"), image = Path.Combine(scratch, "picture.jpg");
         const string sample = "class Test { string title = \"中文 📁\"; }";
         File.WriteAllText(source, sample);

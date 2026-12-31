@@ -22,8 +22,12 @@ internal sealed class DetailsPane : Panel
         Dock = DockStyle.Top, Visible = false, SizeMode = PictureBoxSizeMode.Zoom,
         AccessibleName = "文件缩略图", TabStop = false
     };
+    // A Shell handler already reading a share cannot be interrupted by the selection token.
+    // Bound those calls across windows without putting local selections behind them.
+    private static readonly SemaphoreSlim NetworkReads = new(2, 2);
     private CancellationTokenSource? pending;
-    private sealed record Report(string Name, List<FileProperties.Field> Fields, Bitmap? Image = null);
+    private sealed record Report(string Name, List<FileProperties.Field> Fields, Bitmap? Image = null,
+        string? NetworkMedia = null);
     private Report? displayed;
     internal string DisplayedText => body.Text;
     internal bool HasThumbnail => thumbnail.Image != null;
@@ -93,6 +97,17 @@ internal sealed class DetailsPane : Panel
             if (count > 1024) { body.Text = $"已选中 {count:N0} 个项目"; return; }
             string[] paths = count == 0 ? [folder] : pane.SelectionPaths();
             var result = await Task.Run(() => Describe(paths, token), token);
+            if (result.NetworkMedia is { } path)
+            {
+                if (token.IsCancellationRequested || IsDisposed) return;
+                // Keep the basic properties visible while Windows reads the media over SMB.
+                var basic = result;
+                displayed = basic;
+                FormatReport(basic);
+                await NetworkReads.WaitAsync(token);
+                try { result = await Task.Run(() => ReadContent(path, basic, token), token); }
+                finally { NetworkReads.Release(); }
+            }
             if (token.IsCancellationRequested || IsDisposed) { result.Image?.Dispose(); return; }
             displayed = result;
             thumbnail.Image = result.Image;
@@ -134,18 +149,46 @@ internal sealed class DetailsPane : Panel
         body.ScrollToCaret();
     }
 
+    internal static DriveType ContentDrive(string path)
+    {
+        // DriveInfo accepts drive letters (including mapped drives), not UNC roots.
+        if (!path.StartsWith(@"\\", StringComparison.Ordinal))
+            return new DriveInfo(Path.GetPathRoot(path)!).DriveType;
+        if (path.StartsWith(@"\\.\", StringComparison.Ordinal) || path.StartsWith(@"\\?\", StringComparison.Ordinal))
+            return DriveType.Unknown;
+        return DriveType.Network;
+    }
+
+    internal static bool CanReadContent(DriveType drive, FileAttributes attributes, string extension)
+    {
+        const FileAttributes recallOnDataAccess = (FileAttributes)0x400000;
+        const FileAttributes skip = FileAttributes.Directory | FileAttributes.Offline |
+            FileAttributes.ReparsePoint | recallOnDataAccess;
+        return (attributes & skip) == 0 && (drive is DriveType.Fixed or DriveType.Removable ||
+            drive == DriveType.Network && PreviewPane.SupportsThumbnail(extension));
+    }
+
+    private static Report ReadContent(string path, Report basic, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        List<FileProperties.Field> fields = [];
+        FileProperties.Read(path, fields, token);
+        fields.AddRange(basic.Fields);
+        token.ThrowIfCancellationRequested();
+        return new(basic.Name, fields, PreviewPane.SupportsThumbnail(Path.GetExtension(path))
+            ? PreviewPane.Thumbnail(path, 512, token) : null);
+    }
+
     private static Report Describe(string[] paths, CancellationToken token)
     {
         List<FileProperties.Field> fields = [];
         if (paths.Length == 1)
         {
             var info = new FileInfo(paths[0]);
-            var attributes = File.GetAttributes(info.FullName);
+            // Reuse a single FileInfo query for size, attributes and timestamps over SMB.
+            var attributes = info.Attributes;
+            if (attributes == (FileAttributes)(-1)) throw new FileNotFoundException();
             bool directory = attributes.HasFlag(FileAttributes.Directory);
-            const FileAttributes remote = FileAttributes.Offline | FileAttributes.ReparsePoint | (FileAttributes)0x400000;
-            bool local = !directory && (attributes & remote) == 0 && !info.FullName.StartsWith(@"\\", StringComparison.Ordinal) &&
-                new DriveInfo(info.Directory!.Root.FullName).DriveType is DriveType.Fixed or DriveType.Removable;
-            if (local) FileProperties.Read(info.FullName, fields, token);
             fields.Add(new("常规", "类型", directory ? "文件夹" : info.Extension.Length == 0 ? "文件" :
                 info.Extension[1..].ToUpperInvariant() + " 文件"));
             if (!directory) fields.Add(new("常规", "大小", ReadableSize(info.Length)));
@@ -155,8 +198,12 @@ internal sealed class DetailsPane : Panel
             if (attributes.HasFlag(FileAttributes.ReadOnly)) fields.Add(new("常规", "只读", "是"));
             if (attributes.HasFlag(FileAttributes.Hidden)) fields.Add(new("常规", "隐藏", "是"));
             token.ThrowIfCancellationRequested();
-            return new(info.Name, fields, local && PreviewPane.SupportsThumbnail(info.Extension)
-                ? PreviewPane.Thumbnail(info.FullName, 512, token) : null);
+            var basic = new Report(info.Name, fields);
+            if (directory) return basic;
+            var drive = ContentDrive(info.FullName);
+            if (!CanReadContent(drive, attributes, info.Extension)) return basic;
+            return drive == DriveType.Network ? basic with { NetworkMedia = info.FullName }
+                : ReadContent(info.FullName, basic, token);
         }
         int files = 0;
         long size = 0;
